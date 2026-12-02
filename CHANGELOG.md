@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.27]
+
+### Fixed
+
+- The cost of Claude Haiku 5.5 is shown: its tokens were counted with no price. Each answer is priced by the length of its request, as Anthropic bills it — over 100k tokens every token of the request costs five times as much — and the «Continue» advice prices a Haiku 5.5 conversation the same way. Sessions counted before are counted again once, from their transcripts.
+
 ## [2.0.0-beta.26]
 
 ### Fixed

@@ -293,7 +293,9 @@ every answer of the model carries its token counts (input, output, cache reads a
 written as several lines and is counted once by its id, and a helper started inside the task's stretch is the
 task's usage. The board keeps tokens per task, session, local day and model in the database, and prices them
 only when it shows them, from one price table with the date it was taken: a new price needs no re-reading, and
-a model the table does not know is shown as unpriced rather than as zero. A session's transcript is read once
+a model the table does not know is shown as unpriced rather than as zero. A model priced by the length of each
+prompt (Claude Haiku 5.5: every token of a request over 100k costs five times as much) is kept with the tier of
+each answer in its name, so the daily sums still price it. A session's transcript is read once
 and then only what was appended, one session at a time for the whole board; if the task stretches change in a
 part already read, the session is counted anew. The card shows tokens first, then the money with "≈" — with a
 subscription it is notional — and how full the conversation memory was on the last answer; the dashboard shows

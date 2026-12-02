@@ -101,7 +101,13 @@ test('prices: input, output, cache read and the two cache writes; the fast mode;
   close(usage.costOf('claude-fable-5-2', 1, M), 16 + 80 + 0.4 + 20 + 32, 'fable 5.2 has a fast mode');
   close(usage.costOf('claude-mythos-5-2', 0, M), 8 + 40 + 0.2 + 10 + 16);
   close(usage.costOf('claude-sonnet-5-5', 0, M), 2 + 10 + 0.1 + 2.5 + 4, 'sonnet 5.5 reads its cache at 0.05x, not 0.1x');
-  assert.equal(usage.costOf('claude-haiku-5-5', 0, M), null, 'haiku 5.5 is priced by the length of each prompt — the daily sums cannot carry that');
+  assert.equal(usage.costOf('claude-haiku-5-5', 0, M), null, 'haiku 5.5 without its tier was counted before the board knew the tiers');
+  close(usage.costOf('claude-haiku-5-5[up to 100k]', 0, M), 0.1 + 0.5 + 0.01 + 0.125 + 0.2, 'haiku 5.5, a prompt up to 100k');
+  close(usage.costOf('claude-haiku-5-5[over 100k]', 0, M), 0.5 + 2.5 + 0.05 + 0.625 + 1, 'haiku 5.5 past 100k: every token ×5, output too');
+  close(usage.costOf('claude-haiku-5-5-20261007[over 100k]', 0, M), 0.5 + 2.5 + 0.05 + 0.625 + 1, 'a dated name with its tier');
+  assert.equal(usage.costOf('claude-haiku-5-5[over 200k]', 0, M), null, 'a tier of another threshold is not this one');
+  assert.equal(usage.costOf(`claude-haiku-5-5[up to 100k] ${usage.THIRD_PARTY}`, 0, M), null, 'another provider stays unpriced with a tier');
+  assert.equal(usage.costOf('claude-haiku-5-5[up to 100k]', 1, M), null, 'haiku 5.5 has no fast mode');
   close(usage.costOf('claude-haiku-4-5-20251001', 0, M), 1 + 5 + 0.1 + 1.25 + 2, 'a dated name is the model it names');
   close(usage.costOf('claude-opus-5-20260101', 0, M), 5 + 25 + 0.5 + 6.25 + 10, 'a dated opus 5 is not opus 5.5');
   close(usage.costOf('claude-opus-4-20250514', 0, M), 15 + 75 + 1.5 + 18.75 + 30, 'the first Claude 4 ids carry no -0');
@@ -110,7 +116,19 @@ test('prices: input, output, cache read and the two cache writes; the fast mode;
   assert.equal(usage.costOf('claude-sonnet-4-5', 1, M), null, 'a model without a fast price has no fast price');
   assert.equal(usage.costOf('claude-opus-5-1', 0, M), null, 'a model the table does not know is not priced as a neighbour');
   assert.equal(usage.costOf('claude-new-9', 0, M), null);
-  assert.equal(usage.PRICE_TABLE.asOf, '2026-11-17');
+  assert.equal(usage.PRICE_TABLE.asOf, '2026-12-02');
+});
+
+test('an answer of a model priced by prompt length is counted under its tier; the boundary belongs to the lower one', () => {
+  const t = (input, read = 0, w5 = 0, w1 = 0) => ({ input, output: 999_999, cache_read: read, cache_5m: w5, cache_1h: w1 });
+  assert.equal(usage.pricedModel('claude-haiku-5-5', t(1, 60_000, 39_999)), 'claude-haiku-5-5[up to 100k]', 'exactly 100k');
+  assert.equal(usage.pricedModel('claude-haiku-5-5', t(1, 60_000, 30_000, 10_000)), 'claude-haiku-5-5[over 100k]', 'cache reads and writes count');
+  assert.equal(usage.pricedModel('claude-haiku-5-5', t(10)), 'claude-haiku-5-5[up to 100k]', 'the output does not');
+  assert.equal(usage.pricedModel('claude-opus-5-5', t(500_000)), 'claude-opus-5-5', 'one price at any length — no tier');
+  assert.equal(usage.pricedModel('claude-new-9', t(500_000)), 'claude-new-9');
+  assert.equal(usage.contextWindow('claude-haiku-5-5[over 100k]'), 1_000_000);
+  assert.ok(usage.tierMissing('claude-haiku-5-5') && !usage.tierMissing('claude-haiku-5-5[up to 100k]') && !usage.tierMissing('claude-opus-5-5'));
+  assert.equal(usage.answerOf(reply(1000, 'h', U(5, 1, 200_000), { model: 'claude-haiku-5-5' })).model, 'claude-haiku-5-5[over 100k]');
 });
 
 test('the memory window: 1M for 4.6+ and 5.x, 200k for Haiku 4.5 and older, 1M for a [1m] name, unknown — null', () => {
@@ -533,7 +551,7 @@ test('the card carries the usage; a task no session worked on has none', async (
   const card = (await app.inject({ method: 'GET', url: `/api/tasks/${task.key}` })).json();
   assert.deepEqual(Object.keys(card.usage).sort(), ['answers', 'checks', 'context', 'cost', 'models', 'partial_answers', 'prices_as_of', 'tokens', 'total', 'unpriced', 'unpriced_models']);
   assert.deepEqual(card.usage.tokens, { input: 2, output: 30, cache_read: 1000, cache_write: 500 });
-  assert.equal(card.usage.prices_as_of, '2026-11-17');
+  assert.equal(card.usage.prices_as_of, '2026-12-02');
   const lone = newTask('Lone');
   assert.equal((await app.inject({ method: 'GET', url: `/api/tasks/${lone.key}` })).json().usage, null);
   assert.deepEqual((await app.inject({ method: 'GET', url: `/api/tasks/${lone.key}/usage` })).json(), { usage: null });
@@ -697,7 +715,7 @@ test('kb show and kb take print the line the card shows, right under the session
   const out = r.stdout.split('\n');
   const i = out.findIndex((l) => l.startsWith('claude sessions:'));
   assert.ok(i >= 0, r.stdout);
-  assert.equal(out[i + 1], 'claude usage: 151.5k tokens (input 2, output 1.5k, cache read 120k, cache write 30k) · ≈$0.29 at API prices of 2026-11-17 · context 15% of 1M (claude-opus-5-5) · 1 request, grew to 150k');
+  assert.equal(out[i + 1], 'claude usage: 151.5k tokens (input 2, output 1.5k, cache read 120k, cache write 30k) · ≈$0.29 at API prices of 2026-12-02 · context 15% of 1M (claude-opus-5-5) · 1 request, grew to 150k');
   assert.equal(out[i + 2], 'Not checked: no tests, code review or browser in its sessions', 'CK-1081: kb does not say how the work was checked, in the card\'s words');
   appendFileSync(file(sid), lines([reply(t0 + 5000, 'q2', U(1, 1, 0), { content: [...bash('kt', 'node --test'), ...bash('kt2', 'npm test')], stop: 'tool_use' })]));
   const checked = (await run(['show', task.key])).stdout.split('\n');
@@ -713,7 +731,7 @@ test('kb show and kb take print the line the card shows, right under the session
     .run(back, usage.localDay(Date.now()));
   const took = await run(['take', 'take-usage']);
   assert.equal(took.code, 0, took.stderr);
-  assert.ok(took.stdout.split('\n').includes('claude usage: 3k tokens (input 1k, output 2k, cache read 0, cache write 0) · ≈$0.02 at API prices of 2026-11-17 · 1 request'), took.stdout);
+  assert.ok(took.stdout.split('\n').includes('claude usage: 3k tokens (input 1k, output 2k, cache read 0, cache write 0) · ≈$0.02 at API prices of 2026-12-02 · 1 request'), took.stdout);
 });
 
 test('the card and the dashboard draw it through the shared rules, escaped, every word in the dictionary', () => {
@@ -738,6 +756,32 @@ test('the card and the dashboard draw it through the shared rules, escaped, ever
   assert.match(plurals, /\n\s+token: \[/, 'tokens are not declined in Russian');
 });
 
+test('Haiku 5.5: each answer at the price of its prompt length; a row counted without a tier is counted anew', async () => {
+  const sid = '80000000-0000-4000-8000-00000000000c';
+  const task = newTask('Haiku');
+  const t0 = Date.now() - 1_000_000;
+  writeFileSync(file(sid), lines([say(t0, `Do ${task.key}`)]));
+  await move(task, 'doing', t0 + 2000, sid);
+  appendFileSync(file(sid), lines([
+    reply(t0 + 4000, 'h1', U(1000, 100, 50_000), { model: 'claude-haiku-5-5' }),
+    reply(t0 + 5000, 'h2', U(1000, 100, 150_000), { model: 'claude-haiku-5-5' }),
+  ]));
+  let u = await usageOf(task);
+  assert.equal(u.unpriced, 0, 'haiku 5.5 is priced');
+  const want = (1000 * 0.1 + 100 * 0.5 + 50_000 * 0.01 + (1000 * 0.5 + 100 * 2.5 + 150_000 * 0.05)) / 1e6;
+  money(u.cost, want, 'the second answer at five times the price');
+  // as an earlier version counted it: one row under the bare name
+  db.prepare('DELETE FROM task_usage WHERE session_id = ? AND rowid NOT IN (SELECT MIN(rowid) FROM task_usage WHERE session_id = ?)').run(sid, sid);
+  db.prepare("UPDATE task_usage SET model = 'claude-haiku-5-5' WHERE session_id = ?").run(sid);
+  assert.equal(usage.usageSummary(task.id).cost, null, 'a row without its tier has no price');
+  await usage.countSession(sid);
+  u = await usageOf(task);
+  assert.equal(u.unpriced, 0, 'the old row was not counted anew');
+  money(u.cost, want, 'counted anew, the same money');
+  assert.deepEqual(db.prepare('SELECT model FROM task_usage WHERE session_id = ? ORDER BY model').all(sid).map((r) => r.model),
+    ['claude-haiku-5-5[over 100k]', 'claude-haiku-5-5[up to 100k]']);
+});
+
 test('the advice before «Continue»: only past an hour of quiet AND past 300k tokens; its cost; the route of a task\'s own session', async () => {
   const { resumeAdvice, RESUME_IDLE_MS, RESUME_BIG_TOKENS } = await import('../src/resume-advice.js');
   const now = Date.now();
@@ -748,6 +792,7 @@ test('the advice before «Continue»: only past an hour of quiet AND past 300k t
   assert.equal(resumeAdvice({ tokens: 400_000, model: 'claude-new-9', at: now - 3 * RESUME_IDLE_MS }, now).cost, null, 'a model with no price has no cost');
   assert.equal(resumeAdvice({ tokens: 400_000, model: 'claude-opus-5-5', at: now - 3 * RESUME_IDLE_MS, thirdParty: true }, now).cost, null, 'another provider\'s session priced at Anthropic\'s');
   assert.equal(resumeAdvice({}, now), null);
+  assert.equal(resumeAdvice({ tokens: 400_000, model: 'claude-haiku-5-5[over 100k]', at: now - 3 * RESUME_IDLE_MS }, now).cost, 0.4, 'haiku 5.5 past 100k: 0.4M × $0.50 × 2');
 
   const big = newTask('Quiet');
   const sid = '76767676-7676-4767-8767-767676767676';

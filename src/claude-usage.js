@@ -12,10 +12,12 @@ import { lineItems, readTail, sessionEvents, sessionWindows } from './work-feed.
 const M = 1_000_000;
 /** Dollars per million tokens: input, output, cache read. A cache write costs the input price × 1.25
     when kept 5 minutes and × 2 when kept an hour. `fast` — the fast mode's input and output, for the
-    models that have one; `context` — the model's context window in tokens. The money the board shows
+    models that have one; `context` — the model's context window in tokens; `long` — a model priced by
+    the length of each prompt: a request whose prompt (input, cache reads and writes) is over `over`
+    tokens pays `times` the price for every token of it, output included. The money the board shows
     is what these tokens would cost on the API: with a subscription it is notional. */
 export const PRICE_TABLE = {
-  asOf: '2026-11-17',
+  asOf: '2026-12-02',
   source: 'Anthropic API pricing reference',
   models: {
     'claude-fable-5-2': { input: 8, output: 40, read: 0.2, fast: { input: 16, output: 80 }, context: M },
@@ -38,6 +40,7 @@ export const PRICE_TABLE = {
     'claude-sonnet-4-5': { input: 3, output: 15, read: 0.3, context: 200_000 },
     'claude-sonnet-4-0': { input: 3, output: 15, read: 0.3, context: 200_000 },
     'claude-3-7-sonnet': { input: 3, output: 15, read: 0.3, context: 200_000 },
+    'claude-haiku-5-5': { input: 0.1, output: 0.5, read: 0.01, long: { over: 100_000, times: 5 }, context: M },
     'claude-haiku-4-5': { input: 1, output: 5, read: 0.1, context: 200_000 },
     'claude-3-5-haiku': { input: 0.8, output: 4, read: 0.08, context: 200_000 },
   },
@@ -48,7 +51,7 @@ const ALIASES = { 'claude-opus-4': 'claude-opus-4-0', 'claude-sonnet-4': 'claude
 /** The table's name for a model as a transcript writes it: dated (`…-20251001`), with a cloud
     provider's prefix or suffix (`us.anthropic.…-v1:0`, `…@20250805`), or with the 1M mark (`…[1m]`). */
 export function baseModel(model) {
-  const m = String(model ?? '').trim().toLowerCase().replace(/\[[^\]]*\]$/, '')
+  const m = String(model ?? '').trim().toLowerCase().replace(/(?:\[[^\]]*\])+$/, '')
     .replace(/^(?:[a-z0-9-]+\.)*anthropic\./, '').replace(/@.*$/, '').replace(/-v\d+(?::\d+)?$/, '').replace(/-\d{8}$/, '');
   return ALIASES[m] || m;
 }
@@ -62,11 +65,32 @@ export function contextWindow(model) {
   return priceOf(model)?.context ?? null;
 }
 
+/* A model priced by the length of each prompt (`long`) is counted under its name with the tier of each answer —
+   `claude-haiku-5-5[up to 100k]`, `claude-haiku-5-5[over 100k]`: the sums per day keep the tier, the price is still
+   taken only when shown. A row of such a model without a tier was counted before the board knew it: no price. */
+const TIER_RE = /\[(up to|over) (\d+)k\]$/;
+
+/** The name an answer of `model` is counted under: with its price tier, for a model priced by prompt length. */
+export function pricedModel(model, t) {
+  const p = priceOf(model);
+  if (!p?.long) return model;
+  const prompt = t.input + t.cache_read + t.cache_5m + t.cache_1h;
+  return `${model}[${prompt > p.long.over ? 'over' : 'up to'} ${p.long.over / 1000}k]`;
+}
+
+/** A row counted under a model priced by prompt length but without its tier — the session is to be counted anew. */
+export const tierMissing = (model) => Boolean(priceOf(model)?.long) && !TIER_RE.test(String(model).trim());
+
 /** Dollars for the tokens of one model, or null when there is no price for it (or for its fast mode). */
 export function costOf(model, fast, t) {
   const p = priceOf(model);
   if (!p) return null;
   let { input, output, read } = p;
+  if (p.long) {
+    const tier = TIER_RE.exec(String(model).trim());
+    if (!tier || Number(tier[2]) * 1000 !== p.long.over) return null;
+    if (tier[1] === 'over') { input *= p.long.times; output *= p.long.times; read *= p.long.times; }
+  }
   if (fast) {
     if (!p.fast) return null;
     read *= p.fast.input / input; // the fast mode's premium covers every kind of input token alike
@@ -101,9 +125,10 @@ export function answerOf(d, sidechain = false) {
   const calls = Array.isArray(m.content)
     ? m.content.filter((b) => b?.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && typeof b.id === 'string').map((b) => b.id)
     : [];
+  const tokens = answerTokens(m.usage);
   return {
-    id: String(m.id || d.requestId || d.uuid || `${at}`), at, model: m.model, fast: m.usage.speed === 'fast' ? 1 : 0,
-    tokens: answerTokens(m.usage), calls,
+    id: String(m.id || d.requestId || d.uuid || `${at}`), at, model: pricedModel(m.model, tokens), fast: m.usage.speed === 'fast' ? 1 : 0,
+    tokens, calls,
     // an answer is final once a line of it says why it stopped; until then its output is the stream's start
     stopped: m.stop_reason !== null && m.stop_reason !== undefined,
   };
@@ -311,6 +336,7 @@ const decA = (a) => (a === null ? -Infinity : a);
 const STATE_V = 2;
 const blank = () => ({ v: STATE_V, offset: 0, until: null, fp: [], cur: null, park: null, calls: {}, helpers: {} });
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const untiered = (sid) => db.prepare('SELECT DISTINCT model FROM task_usage WHERE session_id = ?').all(sid).some((r) => tierMissing(r.model));
 
 function transcriptOf(sid) {
   return db.prepare('SELECT transcript FROM task_sessions WHERE session_id = ? AND transcript IS NOT NULL ORDER BY last_seen DESC LIMIT 1').get(sid)?.transcript || null;
@@ -330,7 +356,7 @@ async function countPass(sid) {
   let s = saved ? parse(saved.state) : null;
   let last = (saved && parse(saved.last)) || {};
   const parkRegion = () => regions.find((r) => r.kind === 'pre' && r.a === decA(s.park.a));
-  const fresh = !s || s.v !== STATE_V || saved.transcript !== transcript || size < s.offset
+  const fresh = !s || s.v !== STATE_V || saved.transcript !== transcript || size < s.offset || untiered(sid)
     || !sameView(s.fp, regionsView(regions, s.until ?? NaN)) || (s.park && !parkRegion());
   if (fresh) { s = blank(); last = {}; }
 
@@ -743,6 +769,10 @@ export function startUsageWatch({ delayMs = 20_000, gapMs = 1_000 } = {}) {
     const sids = db.prepare(`SELECT s.session_id FROM task_sessions s LEFT JOIN claude_usage_reads r ON r.session_id = s.session_id
       WHERE r.session_id IS NULL OR json_extract(r.state, '$.v') IS NOT ?
       GROUP BY s.session_id ORDER BY MAX(s.last_seen) DESC`).all(STATE_V).map((r) => r.session_id);
+    const known = new Set(sids);
+    for (const r of db.prepare('SELECT DISTINCT session_id, model FROM task_usage').all()) {
+      if (!known.has(r.session_id) && tierMissing(r.model)) { known.add(r.session_id); sids.push(r.session_id); }
+    }
     for (const sid of sids) {
       await countSession(sid).catch(() => {});
       await later(gapMs);
