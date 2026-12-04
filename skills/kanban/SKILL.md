@@ -5,238 +5,124 @@ description: Local kanban task board (the `kb` CLI, localhost:3100). Triggers �
 
 # Kanban (kb)
 
-Every task lives in a local SQLite database behind the `kb` CLI. GitHub (issues + Projects v2) is a mirror; the sync is optional and runs in the background — ignore it.
-Tasks are addressed by key: `TIC-3` (project prefix + number). Case does not matter.
+Every task lives in a local SQLite database behind the `kb` CLI; GitHub (issues + Projects v2) is an optional
+background mirror — ignore it. Tasks are addressed by key: `TIC-3` (project prefix + number), case does not matter.
 
-Statuses: `backlog` → `todo` → `prep` → `doing` → `deploy` → `review` → `done` (+ `cancelled`). Blocked is a flag.
-`ready` (between `doing` and `deploy`) exists where `kb info` says "ships on the word": see step 4.
-`prep` is where you study the task before writing code (reading CLAUDE.md, reading files). The work timer does NOT run there — only `doing` and `deploy` count as work. `kb take` puts a task in `prep`; the moment you start writing code, run `kb mv <key> doing`.
+Statuses: `backlog` → `todo` → `prep` → `doing` → [`ready` →] `deploy` → `review` → `done` (+ `cancelled`); blocked
+is a flag. `prep` is where you study the task before code — the work timer runs only in `doing` and `deploy`.
+`kb take` puts a task in `prep`; the moment you start writing code, `kb mv <key> doing`. `ready` exists where
+`kb info` says "ships on the word" (step 4). **Claude takes a task as far as `review` and stops**; only the user
+moves it to done/cancelled — except a check task (see Special cases).
+
+**The full texts live next to this file, in `references/`.** The core gives each rule a line; when you reach the
+case, open the file first:
+
+| When | File |
+|---|---|
+| a step of the loop does not answer your case (reasons, exceptions, commits) | [work-cycle.md](references/work-cycle.md) |
+| what a `kb` command prints, exit codes, bulk commands, the database | [kb-tech.md](references/kb-tech.md) |
+| a special case from the list below | [special-cases.md](references/special-cases.md) |
+| a check task (label `check`) | [check-task.md](references/check-task.md) |
+| verifying the result; the board's own UI in a browser | [verification.md](references/verification.md), [board-ui.md](references/board-ui.md) |
+| a user command (accept, send back, do) | [human-commands.md](references/human-commands.md) |
+| a new project | [new-project.md](references/new-project.md) |
 
 ## Commands
 
 ```
-kb take <proj>                # take the next task from todo → prep (a card the human pinned,
-                              # 📌 in the output, is taken first); prints the description,
-                              # the checklist as "- [ ] item" / "- [x] item" lines (that IS the
-                              # spec — do every open item, and verify them one by one before
-                              # review), the issue as "issue: #N <link>" (#N goes into commit
-                              # messages; kb show prints the same line), EVERY note the
-                              # human left since your last report, dated — "> 👤 [2026-09-02 11:30]
-                              # …" (if the task was sent back, act on them!) and the paths of
-                              # attached screenshots as "📎 <path>" — OPEN those with Read, they
-                              # are context for the task.
-                              # started writing code → kb mv <key> doing.
-kb review <key> "note"        # move to review, then leave the note. A rejected move stores no note
-                              # (backlog and todo cannot go straight to review — go through prep or
-                              # doing first; prep→review is fine). Comments are not de-duplicated:
-                              # a second kb review on a task in review adds a second note.
-kb p                          # projects: slug (PREFIX) b0 t2 pp0 d1 dp0 r1 ✓5 !1  (pp = prep)
-kb ls <proj> [-s st] [-a]     # tasks (without -a, backlog/done/cancelled are hidden); 📌 = pinned
-                              # by the human — it needs attention
-kb show <key> [<key> …]       # details + checklist + issue + comments: the last five plus every
-                              # human note since your last report. Marks: 🤖 yours, 👤 the
-                              # human's, ⎇ a commit stat the board attached by itself (not the
-                              # human speaking), ☑ the record of an answer the human gave you
-                              # from the card (you already got it — nothing new to act on).
-                              # "… N more comments not printed" = the rest are
-                              # on the board — nothing is dropped silently.
-                              # Several keys: the cards in that order, a line of --- between them.
-                              # A wrong key refuses before anything is read; a task the board
-                              # refuses stops the command there, and stderr says
-                              # "stopped at <key>: N of M printed", the rest not read, code not 0.
-                              # "<key> is cut short" = its comments did not load: the card is partial.
+kb take <proj>          # next task from todo → prep (📌 pinned first); prints the description, the checklist
+                        # "- [ ] item" (that IS the spec: do and verify every item), "issue: #N <link>",
+                        # links ↑↓↔, EVERY human note since your last report "> 👤 [date] …" (act on them
+                        # first) and screenshots "📎 <path>" (open them with Read)
+kb show <key> [<key> …] # the same without a status change + comments (🤖 yours, 👤 the human's, ⎇ a commit
+                        # stat the board attached, ☑ an answer you already got); several keys in order
+kb review <key> "note"  # to review, then the note; a rejected move stores no note (backlog/todo → prep first)
+kb p · kb ls <proj> [-s st] [-a]   # projects with counters; tasks (backlog/done/cancelled hidden without -a)
 kb add <proj> "title" [-d "desc"] [-p high|med|low] [-s todo]   # goes to backlog by default!
-kb mv <key> todo|prep|doing|ready|deploy|review   # never done/cancelled: those are kb done / kb cancel
-kb done <key> · kb cancel <key> · kb pri <key> high|med|low|none
-kb lbl <key> +bug -ui         # labels: bug docs duplicate enhancement ui feature security noclaude ask …
-                              # noclaude = done by hand (without Claude) → counted separately on the dashboard;
-                              #   such a task is the human's: kb take never gives you one
-                              # ask = ask clarifying questions and WAIT for an answer before starting
-                              #       (see Special cases)
-                              # check = a check task the board made (see Special cases) — not yours to put
-                              # ⚠️ only labels from the palette (LABELS in github.js): kb lbl / kb add
-                              #    reject an unknown label immediately (exit code 2). A genuinely new
-                              #    label goes into the LABELS palette first, and into this file.
-kb desc <key> "description"   # set or overwrite a task description (used when grooming the backlog)
-kb note <key> "text"          # a standalone comment (rarely needed — kb review covers it)
-kb check <key> <n>            # tick checklist item n (from 1, in the order show/take print them)
-                              # · kb uncheck <key> <n> clears it. Answers "- [x] item (2 open)"
-kb link <key> <key> [child|parent]   # link two tasks (the board draws a line); `child` makes the
-                              # second task a sub-task of the first, `parent` its parent, no word
-                              # = plain related · kb unlink to unlink
-kb plan <key> [<file>|-]      # an epic's plan on the board: no file — print the current one; a file (or -
-                              # for stdin) — keep it as the next version (--versions lists them,
-                              # --version N prints an earlier one); kb show carries one "plan:" line
-kb add <proj> "title" --epic <key> --batch <n|"title">   # a sub-task straight into a batch of an epic
-                              # (a title not there makes the batch at the end)
-kb batch <key> <n|"title"|-> [--epic <key>]   # move a sub-task to another batch of its epic, - = none
-kb block <key> "why" · kb unblock <key>
-kb info <proj>                # path, deploy_skill, server, pm2, domain, the project's description
-                              # (the owner's context for work — read it) and "docs: CLAUDE.md,
-                              # README.md" — the documents to read before the task; "docs: no
-                              # CLAUDE.md — read README.md instead" is a signal, not an empty line
-kb svc <proj>                 # live status of the project's services (local pm2 or your own PANEL_URL)
-kb sync                       # state of the sync queue (or "sync is off" in local-only mode)
+kb mv <key> todo|prep|doing|ready|deploy|review · kb done · kb cancel · kb pri <key> high|med|low|none
+kb lbl <key> +bug -ui   # palette labels only (else exit 2): bug docs duplicate enhancement ui feature security
+                        # noclaude (the human's own work) ask (questions first) check (not yours to put) …
+kb desc <key> "…" · kb note <key> "…" · kb block <key> "why" · kb unblock <key>
+kb check <key> <n> · kb uncheck <key> <n>   # checklist item n, from 1
+kb link <key> <key> [child|parent] · kb unlink
+kb plan <key> [<file>|-] · kb add … --epic <key> --batch <n|"title"> · kb batch <key> <n|"title"|->
+kb info <proj>          # path, deploy_skill, server, domain, the owner's description and "docs:" — read them
+kb svc <proj> · kb sync
 ```
+
+Exit codes: `1` — the board is down (restart it, retry once), `2` — rejected (read the message, do not retry),
+`3` — `kb` broke (`KB_DEBUG=1`), `4` — the board failed on this request or `KB_URL` is not the board. Gate on the
+code, not on the text. Details — [kb-tech.md](references/kb-tech.md).
 
 ## A new project goes on the board FIRST (hard rule)
 
-**The moment you create or start a new project — a new folder, site, bot, service — register it on the board before
-writing any task or any code for it**, through `POST /api/projects` (not raw SQL), and verify it landed with
-`kb info <slug>`, `kb p` and `kb sync`. Otherwise the work happens off the board, with no task key and no deploy
-metadata. How, with the fields and the checks — read [references/new-project.md](references/new-project.md) first.
+Creating or starting a new project (folder, site, bot, service) — register it on the board before any task or
+code, through `POST /api/projects` (not raw SQL), and verify with `kb info <slug>`, `kb p` and `kb sync` — otherwise
+the work happens off the board, with no task key and no deploy metadata. How — [new-project.md](references/new-project.md).
 
 ## The working loop ("work through project X")
 
-Claude takes a task as far as *review* and stops. Only the user moves anything to done/cancelled —
-except when the user hands acceptance over with a check task (see Special cases).
+**When the prompt lists specific keys** (the 📋 button on "To do") those are SPECIFIC tasks, not a queue.
+**Read ALL of them before starting the first** — `kb show <key> <key> …` in one go (not `kb take`): tasks of one batch often
+answer each other. Then plan the order, take together what is solved together, and **move each to prep right
+away** (`kb mv <key> prep`). `<key> is already taken: it is in prep` — another Claude session holds it: leave it,
+say so, go on. A `noclaude` task is the human's: leave it unless they asked for it in chat. A dated
+`> 👤 … Send back: …` — act on it FIRST. Use `kb take X` only for "work through project X" without keys.
 
-**When the prompt lists specific keys** (the 📋 button on the "To do" column produces them) those
-are SPECIFIC tasks, not a queue. **Read ALL of them before starting the first** — `kb show <key> <key> …`
-with every key, in one go (NOT `kb take`, which pulls ONE next task from the project's `todo`): tasks of one
-batch often answer each other — a key, a decision or a file another task needs, two tasks on one place —
-and reading them one at a time means doing the first without what the third one says. Then plan the order,
-take together what is solved together (see Special cases), and **move each to prep right away:
-`kb mv <key> prep`** — `kb show` does not change the status. A task the board started you on with ▶ inside the board or in a
-terminal is in prep already: the move only confirms it is yours (a start in the Claude app leaves it where it was). If that answers `<key> is already taken: it is in prep`, another
-Claude session holds the task: leave it — do not work on it or move it some other way — say so in chat
-and go on with the next key. A key whose task is labelled `noclaude` is the human's own work: leave it too
-and say so, unless the human asked for that very task in chat. If `kb show` printed `> 👤 [date] Send back: …`, the task was
-returned — the date tells a fresh send-back from an old one you already answered: open the `📎` screenshots with Read and act on that note FIRST. Then follow steps 2–6
-for each. Use `kb take X` only when asked to "work through project X" without specific keys.
-
-1. `kb take X` — take a task (lands in prep; description and issue are already in the output).
-   "empty" → report it and stop. "empty (N blocked)" is NOT an empty column: every card in To do
-   is blocked — list them (`kb ls X -s todo`) and report that, not "nothing to do". "empty (N by hand: KEY …)"
-   (possibly after "M blocked, ") means every card left in To do is the human's own work (label `noclaude`):
-   say "no tasks for Claude; To do holds N done by hand: KEY, …" and stop — do not offer to remove the label. `> 👤 …` lines are what the human wrote since your last report
-   (a send-back and its follow-ups) — act on all of them first.
-   `📎 <path>` — open the screenshot with Read.
-2. **HARD RULE — starting a task (never skip, even for a one-line change).** `kb info X` → go to
-   `path`; its `description:` and `docs:` lines say what the owner wants you to know and which
-   documents the project has. Before any code you MUST read the project's `CLAUDE.md` if it has one — **and if
-   it does not, find where the project keeps its architecture or research document (`README.md`,
-   `EXPERIMENTS.md`, `docs/`) and read that; apply the "doc in the same commit" rule to it**. **Do NOT read
-   the deploy skill at the start**: it would sit in the conversation for the whole task, and the session may
-   never ship at all — its time is step 4. **Earlier only when the task is about production** (a bug or an
-   incident on the server, its logs, a command over ssh, a server config or secret, or a change that takes a
-   file the server writes out of git): then load the skill at `deploy_skill_path` before the code and open
-   the procedure in its `references/` that fits, rather than inventing a git flow of your own. The matching commit
-   rule: **if you change code whose behaviour is documented in the project's `CLAUDE.md`, update
-   that section in the SAME commit.** When you edit a document with a script, gate the commit on
-   the script succeeding in one chain (`python … && git add … && git commit …`): a script that
-   failed on a missing anchor will not stop the next shell command, and the commit would go out
-   without the document. Started writing code → `kb mv X doing` (the timer starts).
-3. Reference the task's issue in commit messages: `git commit -m "... (#<N>)"` (or `owner/repo#<N>`
-   when you commit outside the issues repo) — N comes from the `take`/`show` output. The board
-   attaches commit stats to the task on the move to `review`: it looks for a commit that really
-   references the issue (`git log -1 --grep=#N`). **When sync is off** (the task has no issue
-   number) stats come from the last commit made while the task was in progress, so move the task
-   to `doing` BEFORE its commits. The "on main" mark of a card is stricter: it goes by the first key
-   of the subject (`TIC-3 fix`, `fix (TIC-3)`; a key further on or in the body is a mention), by
-   `owner/repo#<N>`, or by a branch `claude/<key>`, so without an issue name the key first. Commit with `git -C <path>` or after `cd <path>` — the shell's
-   cwd may be outside the repository. A project not under git simply skips the commit step; that
-   is normal. **Several tasks touching one file** → either one commit referencing both issues
-   (`… (#A, #B)`), or the "revert the hunk → commit → restore it" trick; with 3+ interleaved
-   changes, slice the full diff into per-issue patch files and apply them with `git apply`,
-   committing in between.
-4. If `kb info` says "ships on the word": after the commit `kb mv <key> ready` and stop there — the deployment waits for the
-   human's word; the board refuses `deploy` from anywhere but `ready`, and `doing` → `review`, also by way of `prep`, and
-   will not take `noclaude` or `check` on a task in `prep`, `doing` or `ready`. Do not read the deploy skill before
-   that word. Once they say so, go on as below. Nothing to ship after all: `kb review` from `ready`.
-   If the project has a `deploy_skill`: `kb mv <key> deploy` → read the skill from `deploy_skill_path` in `kb info`
-   (if it is not in the available list, read its SKILL.md at that path) — whole, and BEFORE the first command of the
-   deployment, and the procedure in its `references/` your situation matches — then run the deployment with it →
-   step 5. Without a deploy_skill, go straight to step 5.
-   The generic `deploy` skill ships with the board (`skills/deploy/`) and works purely off
-   `kb info` data. Production commands (ssh/rsync) will ask for confirmation — that is expected.
-5. `kb review <key> "<two plain sentences: 1) what the problem was 2) how you solved it>"` → take
-   the next one. **If the task has a checklist, tick each item as you finish it (`kb check <key>
-   <n>`).** Before review every item is either ticked or named in the note as not done — the human
-   accepts the task by those boxes, and an unticked done item reads as undone.
+1. `kb take X`. "empty" → report and stop; "empty (N blocked)" / "empty (N by hand: …)" — the column is not empty:
+   report what holds it, and stop.
+2. **HARD RULE — even for a one-line change:** `kb info X` → `path`; read the project's `CLAUDE.md` (none — its
+   `README.md`, `EXPERIMENTS.md` or `docs/`). **Do NOT read the deploy skill at the start** — its time is step 4.
+   **Earlier only when the task is about production** (a server incident, logs, ssh, a server config or secret, a change that takes a file the server writes out of git):
+   then the skill at `deploy_skill_path` and its fitting `references/` procedure before the code. **Change documented code —
+   update the document in the SAME commit.** Started writing code → `kb mv X doing`.
+3. Commit with the issue: `git commit -m "… (#<N>)"` (or `owner/repo#<N>`) — the board attaches the commit stat by
+   it; the card's "on main" mark goes by the first task key of the subject (`TIC-3 fix`, `fix (TIC-3)`). No issue (sync off) — move
+   to `doing` BEFORE the commits. Use `git -C <path>`. Not under git — skip. Several tasks in one file — one commit
+   naming both issues (`… (#A, #B)`) or one task at a time; already interleaved — see the reference below.
+4. "ships on the word" in `kb info` — after the commit `kb mv <key> ready` and stop until the human's word
+   (nothing to ship — `kb review` from `ready`). **After the word, or without the gate** — with a `deploy_skill`: `kb mv <key> deploy` → read the
+   skill at `deploy_skill_path` whole, before the first deployment command → step 5. Without one — step 5.
+5. Tick checklist items as you finish them (`kb check`); before review each is ticked or named in the note as
+   not done. `kb review <key> "<two plain sentences: what the problem was, how you solved it>"` → the next task.
 6. Stuck, or the decision is the human's → `kb block <key> "reason"` and move on.
-7. At the end, a one-line summary: how many in review, how many went back to To do after a
-   discussion (`ask`), how many blocked.
+7. At the end, a one-line summary: how many in review, back in To do after a discussion (`ask`), blocked.
 
+The fine points of each step — [work-cycle.md](references/work-cycle.md).
 
 ## Grooming the backlog
 
-Triggered by a prompt like `Groom the backlog [of X] (grooming mode):` with a list of keys (the 📋
-button on the "Backlog" column). This is NOT "do the tasks" — no code is written, no statuses move,
-**every task stays in the backlog**. The goal is to declutter and prepare.
+Prompt `Groom the backlog [of X] (grooming mode):` + keys (📋 on "Backlog"). No code, no status moves — **every task
+stays in the backlog**; the goal is to declutter and prepare. For each key: `kb show`; no description → `kb desc` in
+one or two sentences, inventing nothing; `kb pri` by meaning (unclear — leave it) and `kb lbl`; anything unclear →
+ask via `kb note`, do not guess. One line of summary at the end.
 
-For each key: 1) `kb show` — title, description, comments; 2) no description → `kb desc <key> "…"`
-(one or two sentences, invent nothing); 3) classify: `kb pri` by meaning (unclear — leave it) plus
-`kb lbl`; 4) anything unclear → ask via `kb note`, do not guess; 5) do not change the status.
-One line of summary at the end.
+## User commands ([human-commands.md](references/human-commands.md))
 
-## User commands for a task in review
+"accept X" → `kb done X` · "cancel X" → `kb cancel X` · "do X" → `kb show X`, `kb mv X prep` right away, steps 2–6 ·
+"send X back: …" → `kb mv X doing`, **reproduce the exact scenario of the note first**. The user's words in your
+terminal bring a handed-in task back to `doing`: hand it in again, name its status from `kb show`.
 
-- "accept TIC-3" → `kb done TIC-3` · "cancel TIC-3" → `kb cancel TIC-3`.
-- "send TIC-3 back: …" → `kb mv TIC-3 doing` and fix it — **after reproducing the exact scenario of the note** and
-  confirming the real cause.
-- The user's words in your terminal bring a handed-in task back to `doing` by themselves: hand it in again when done,
-  and name its status from `kb show`, not from memory.
-- "do TIC-3" → `kb show TIC-3`, **`kb mv TIC-3 prep` right away**, then steps 2–6.
+## Special cases ([special-cases.md](references/special-cases.md))
 
-The full text of these rules — read [references/human-commands.md](references/human-commands.md) when one of them
-comes up.
+Your case is here — open the file for what to do:
+- the `ask` label — BLOCKING: questions in chat before any code; the turn passes back with the work not done →
+  `kb note` with the outcome and `kb mv <key> todo`;
+- an unrelated problem found — `kb add` a task and ask in chat; related tasks — together, `kb link`;
+- a plan for a big task (epic) — a file through `kb plan`, stages become batches the person starts;
+- a discussion task without code — the full answer in `kb note`, then `review` (with `ask` — `todo`);
+- a check task (label `check`) — the one case you move tasks to `done`: read [check-task.md](references/check-task.md) first;
+- "is the service alive" — `kb svc <proj>`.
 
-
-## Special cases
-
-- **The `ask` label on a task** (visible in `kb show`/`kb take` output) → this is a BLOCKING step:
-  study the task in `prep`, then ask your clarifying questions in chat — how you understood the
-  task, what you intend to change and where — EVEN IF everything looks obvious, and WAIT for an
-  answer. Do not move to `doing` or write code until the human replies.
-  **How an `ask` task ends.** Agreed and done → the normal loop up to `review`. The turn passes to
-  the human with the work NOT done — you hand it back with questions, you proposed options and the
-  choice is theirs, they postponed it → `kb note <key> "…"` with the outcome of the discussion (what
-  you asked, what the human answered, what was agreed, what is still open) and **`kb mv <key>
-  todo`**; when they answer in chat, `kb mv <key> prep` and carry on. Not `review`: that column holds
-  finished work, and a bare proposal there reads as delivered. Not left in `prep` either: only Claude
-  moves that column, so the human cannot pull the card out, and your turn with the questions may be
-  the last one in the session. The note is mandatory — the chat does not survive between sessions,
-  and the next one would start the discussion from scratch.
-- **You found an unrelated problem along the way** → do not fix it silently. Create a task
-  (`kb add <proj> "..." -d "..."`) and ask in chat: do it now, defer it, or is it for the human.
-- **Related tasks solved together** → take both at once (both in doing), fix them in one pass and
-  link them with `kb link`. `kb show`/`kb take` print a task's links as `↑ parent KEY title
-  (status)`, `↓ subtask …`, `↔ related …` — look at them before you start: a linked task in To do
-  is usually meant to go together with this one, and a parent explains why the task exists.
-- **A plan for a big task** (an epic) → write it as a markdown file and keep it on the board with `kb plan <key>
-  <file>`, never as notes on the card: each write is a version, the person opens it from the card. In the card one
-  line at most — "plan v3 on the board". Its stages become the epic's batches: create the sub-tasks with
-  `kb add <proj> "…" --epic <key> --batch "Stage 1 …"`; the person starts each batch from the epic's card, in portions.
-  `kb show <epic>` prints the batches; the epic itself is never `kb take`n — it moves to Review by itself once every
-  task of its batches is accepted. Questions about the plan go to the chat, not into the plan.
-- **A discussion or question task** (no code): study it in `prep`, put the full answer in
-  `kb note <key> "..."`, then `kb mv <key> review`. **With the `ask` label it goes back to `todo`
-  instead** (see above): there the discussion is a step before the work, not the work itself. You
-  write no code and do not move it to done.
-- **A check task (the `check` label): the user hands acceptance over** — the one case where you move tasks to `done`,
-  and only the ones its description lists, each with a check of its own, failures simulated and the code broken in a
-  copy. Read [references/check-task.md](references/check-task.md) before you start one.
-- A "check whether the service is alive" task → `kb svc <proj>` (one line per service, no ssh).
-- Work time is measured for you: doing/deploy runs the timer, review/done stops it.
-- **Verifying the result:** text and config — curl/grep; compiled code — a build; **layout and anything visible — a
-  screenshot, desktop and mobile** (curl and grep never catch a broken layout). How — [references/verification.md](references/verification.md);
-  driving the board's own UI in a browser — [references/board-ui.md](references/board-ui.md).
-
+**Verifying the result:** text and config — curl/grep; compiled code — a build; **layout and anything visible — a
+screenshot, desktop and mobile** ([verification.md](references/verification.md)).
 
 ## Token rules (hard)
 
-- Never dump the whole board into the chat. One action, one line of `kb` output, no retelling.
-- `kb show` only when you need the description in order to work.
-- The review comment is **exactly two plain sentences, no jargon**: (1) what the problem was,
-  (2) how you solved it.
+- Never dump the whole board into the chat: one action, one line of `kb` output, no retelling. `kb show` only when
+  you need the description in order to work.
+- The review comment is **exactly two plain sentences, no jargon**: (1) what the problem was, (2) how you solved it.
 - The final chat message is one line per task: `TIC-3 review — summary board is ready`.
-- Read task details with `kb show`/`kb take`, never `curl /api/tasks…|jq`; bulk work with `kb` — from a script that
-  passes arguments as a list and gates on `returncode`; removed an element from a page — grep the text or markup, not
-  the class name. The database is `data/kanban.db`, NOT a `kanban.db` in the repo root.
-- `kb` exit codes: `1` — the board is down (restart it and retry once), `2` — the request was rejected (read the
-  message, do not retry), `3` — `kb` broke (`KB_DEBUG=1`), `4` — the board failed on this request or `KB_URL` is not
-  the board. Gate on the code, not on the text.
-- The web board is for the human: http://localhost:3100 — do not open it, do not scrape it.
-
-Details of these rules (the database, scripts, exit codes) — [references/kb-tech.md](references/kb-tech.md).
+- Task details through `kb show`/`kb take`, never `curl /api/tasks…|jq`; bulk `kb` from a script that passes
+  arguments as a list and gates on the exit code. The database is `data/kanban.db`, not one in the repo root.
+- The web board (http://localhost:3100) is for the human — do not open it, do not scrape it.

@@ -782,6 +782,24 @@ test('Haiku 5.5: each answer at the price of its prompt length; a row counted wi
     ['claude-haiku-5-5[over 100k]', 'claude-haiku-5-5[up to 100k]']);
 });
 
+test('Haiku 5.5: the background pass counts anew a session left with a row without a tier; a tier after another suffix is priced', async () => {
+  const sid = '80000000-0000-4000-8000-00000000000d';
+  const task = newTask('Haiku backfill');
+  const t0 = Date.now() - 1_000_000;
+  writeFileSync(file(sid), lines([say(t0, `Do ${task.key}`)]));
+  await move(task, 'doing', t0 + 2000, sid);
+  appendFileSync(file(sid), lines([reply(t0 + 4000, 'hb1', U(1000, 100, 150_000), { model: 'claude-haiku-5-5' })]));
+  await usage.countSession(sid);
+  db.prepare("UPDATE task_usage SET model = 'claude-haiku-5-5' WHERE session_id = ?").run(sid); // as an earlier version counted it
+  assert.equal(usage.usageSummary(task.id).cost, null);
+  await usage.startUsageWatch({ delayMs: 0, gapMs: 0 });
+  assert.deepEqual(db.prepare('SELECT model FROM task_usage WHERE session_id = ?').all(sid).map((r) => r.model), ['claude-haiku-5-5[over 100k]'],
+    'the background pass left the row without its tier: its money stays «no price» for good');
+  const big = { input: 1e6, output: 0, cache_read: 0, cache_5m: 0, cache_1h: 0 };
+  assert.equal(usage.pricedModel('claude-haiku-5-5[1m]', big), 'claude-haiku-5-5[1m][over 100k]');
+  close(usage.costOf('claude-haiku-5-5[1m][over 100k]', 0, big), 0.5, 'a tier after another suffix lost the price');
+});
+
 test('the advice before «Continue»: only past an hour of quiet AND past 300k tokens; its cost; the route of a task\'s own session', async () => {
   const { resumeAdvice, RESUME_IDLE_MS, RESUME_BIG_TOKENS } = await import('../src/resume-advice.js');
   const now = Date.now();

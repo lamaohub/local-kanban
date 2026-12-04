@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.28]
+
+### Changed
+
+- The kanban skill's core is more than half shorter (20 → 9 thousand characters): it keeps the commands, the working loop and the token rules as short lines, and the full text of every step, command and special case is in `skills/kanban/references/` (`work-cycle.md`, `special-cases.md`, the command reference in `kb-tech.md`), each pointed to from the core. A session carries the core in every request, so each one is cheaper.
+
 ## [2.0.0-beta.27]
 
 ### Fixed
