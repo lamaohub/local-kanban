@@ -4,7 +4,7 @@ import { watch } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { emit } from './bus.js';
 import { helpersOf, humanText, ownWords, readTail, resultText, toolSummary } from './work-feed.js';
-import { inBackground, OWN_WAIT_MAX_MS, STOPS, wentBackground } from './own-wait.js';
+import { handedIn, inBackground, notesIn, OWN_WAIT_MAX_MS, promptText, STOPS, wentBackground } from './own-wait.js';
 
 export const CHAT_TEXT_MAX = 20000;  // a message longer than this is cut, with "…"
 export const TURNS_DEFAULT = 15;     // the newest turns a chat gets; "earlier" asks for more
@@ -15,35 +15,24 @@ const HELPER_TOOLS = new Set(['Agent', 'Task']);
 const HELPER_LIVE_MS = 10 * 60_000;
 const WAKE_LOOK_MS = 2 * 3600_000;
 
-const NOTE_ID = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
-const NOTE_TASK = /<task-id>([^<\s]+)<\/task-id>/;
-const NOTE_STATUS = /<status>([^<\s]+)<\/status>/;
-const promptText = (p) => (typeof p === 'string' ? p
-  : Array.isArray(p) ? p.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : null);
 const TASK_ENDS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
-export function notification(d) {
+export function notifications(d) {
   // own («<agent-message>») has no other end in the transcript
   const st = d?.type === 'attachment' ? d.attachment : null;
   if (st?.type === 'task_status' && typeof st.taskId === 'string' && st.taskId && TASK_ENDS.has(st.status)) {
-    return { task: st.taskId, status: st.status, record: true }; // written when Claude Code learns it, often late
+    return [{ task: st.taskId, status: st.status, record: true }]; // written when Claude Code learns it, often late
   }
-  let text = null;
-  let usage = null;
-  if (d.type === 'queue-operation' && d.operation === 'enqueue') text = d.content;
-  else if (d.type === 'attachment' && d.attachment?.type === 'queued_command') { text = promptText(d.attachment.prompt); usage = d.attachment.usage; }
-  else if (d.type === 'user') { // Claude Code before 2.1.300 woke Claude with a line of the user
-    const c = d.message?.content;
-    text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : null;
-  }
-  if (typeof text !== 'string' || !text.trimStart().startsWith('<task-notification>')) return null;
-  const id = NOTE_ID.exec(text)?.[1];
-  const task = NOTE_TASK.exec(text)?.[1];
-  if (!id && !task) return null;
-  return {
-    ...(id ? { id } : {}), ...(task ? { task } : {}), status: NOTE_STATUS.exec(text)?.[1] || 'completed',
-    ...(Number.isFinite(usage?.durationMs) ? { ms: usage.durationMs } : {}),
-    ...(Number.isFinite(usage?.toolUses) ? { steps: usage.toolUses } : {}),
-  };
+  const text = handedIn(d); // a queued notification; Claude Code before 2.1.300 woke Claude with a line of the user
+  if (typeof text !== 'string' || !text.trimStart().startsWith('<task-notification>')) return [];
+  // a block may name several works («3 background agents didn't finish…»): an end of each
+  const notes = notesIn(text).flatMap((n) => (n.tasks.length ? n.tasks.map((task) => ({ ...n, task })) : n.id ? [n] : []));
+  // what Claude Code counted of the run is of the line — of its one end only
+  const usage = st?.type === 'queued_command' && notes.filter((n) => n.final).length === 1 ? st.usage : null;
+  return notes.map((n) => ({
+    ...(n.id ? { id: n.id } : {}), ...(n.task ? { task: n.task } : {}), status: n.status, ...(n.final ? {} : { interim: true }),
+    ...(n.final && Number.isFinite(usage?.durationMs) ? { ms: usage.durationMs } : {}),
+    ...(n.final && Number.isFinite(usage?.toolUses) ? { steps: usage.toolUses } : {}),
+  }));
 }
 
 export function editSize(r) {
@@ -329,8 +318,8 @@ export function chatItems(d) {
   const at = Date.parse(d.timestamp);
   if (!Number.isFinite(at)) return [];
   if (d.type === 'system' && d.subtype === 'turn_duration' && Number.isFinite(d.durationMs)) return [{ at, kind: 'end', ms: d.durationMs }];
-  const note = notification(d);
-  if (note) return [{ at, kind: 'notified', ...note }];
+  const notes = notifications(d);
+  if (notes.length) return notes.map((note) => ({ at, kind: 'notified', ...note }));
   // them as this attachment only (`origin.kind: 'human'`), never as a line of the person: they stay in their turn.
   const a = d.type === 'attachment' ? d.attachment : null;
   const prompt = a?.type === 'queued_command' ? promptText(a.prompt) : null;
@@ -450,6 +439,8 @@ export function chatTurns(items) {
     }
     const call = it.kind === 'notified' ? byTask.get(it.task) || calls.get(it.id) : it.kind === 'result' && calls.get(it.id);
     if (!call) continue;
+    // answer did not, and the end that follows may name the work alone
+    if (it.interim) { if (call.bg && it.task && !byTask.has(it.task)) byTask.set(it.task, call); continue; }
     if (it.kind === 'notified') {
       // Claude Code writes a notification when it takes it, with the moment it came: one from before the helper was
       // brought back ended the run before, not this one
@@ -467,7 +458,9 @@ export function chatTurns(items) {
     const brought = it.bg && it.task ? byTask.get(it.task) : null;
     if (brought) revive(brought, it.at);
     else if (it.bg && !call.bg) { call.bg = true; call.running = true; }
-    if (call.bg) { if (it.error) call.running = false; if (it.task) byTask.set(it.task, call); continue; } // launched only: its end comes as a notification
+    // refused before it ran (is_error on the launch: a permission denied) — no work went to the background, a step that
+    if (call.bg && it.error) { delete call.bg; call.running = false; }
+    if (call.bg) { if (it.task) byTask.set(it.task, call); continue; } // launched only: its end comes as a notification
     call.ms = Math.max(0, it.at - call.at);
     if (it.diff && !it.error) call.diff = it.diff;
     if (call.tool === 'AskUserQuestion' && it.text) call.answer = it.text;

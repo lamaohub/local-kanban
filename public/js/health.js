@@ -7,7 +7,7 @@ import { selectProject, styledAlert, styledConfirm } from './sidebar.js';
 import { refusalLine } from './unsaved.js';
 import { openDrawer } from './drawer.js';
 import { STATUS_LABELS, launchInClaude, taskPromptText } from './sse.js';
-import { fileState, fixStage, fixable, healthCounts, healthGroups, loadWords, startTotal, walkBarHTML } from './health-rules.js';
+import { fileState, fixStage, fixable, healthCounts, healthGroups, loadWords, reviewWords, startTotal, walkBarHTML } from './health-rules.js';
 import { renderStands, stopStands } from './health-stands.js';
 import { renderStart, stopStart } from './health-start.js';
 import { localStore } from './store.js';
@@ -63,6 +63,7 @@ function wireTabs() {
 
 const FRESH_MS = 30000;
 const DOCS_URL = 'https://code.claude.com/docs/en/memory';
+const REVIEW_DOCS_URL = 'https://code.claude.com/docs/en/code-review-customize';
 let last = null; // { at, d }
 let fixes = {};
 let drawnSig = '';
@@ -114,10 +115,24 @@ function projectHTML(p, d) {
   const body = files.length
     ? files.map((f) => fileHTML(f, norms)).join('')
     : `<div class="hl-file muted">${esc(tr('Claude Code reads nothing of this project at the start but your own files.'))}</div>`;
+  const review = reviewWords(p.review, d.review_limits, { tr, fmtNum, plural });
+  const tag = review?.tag ? `<span class="hl-review-tag hl-heavy">${esc(review.tag)}</span>` : '';
   return `<details class="hl-proj" data-slug="${esc(p.slug)}"${opened.has(p.slug) ? ' open' : ''}>`
     + `<summary class="hl-row">${ic('chevron', 13)}<span class="hl-main"><a class="hl-name" href="#" data-slug="${esc(p.slug)}">${esc(p.name)}</a>`
-    + `<span class="hl-what">${what}</span></span>${start}${fix}</summary>`
-    + `<div class="hl-files">${body}</div></details>`;
+    + `<span class="hl-what">${what}${tag}</span></span>${start}${fix}</summary>`
+    + `<div class="hl-files">${body}${reviewHTML(p.review, review)}</div></details>`;
+}
+
+function reviewHTML(r, w) {
+  if (!w) return '';
+  const path = r.root ? `${r.root}/REVIEW.md` : 'REVIEW.md';
+  const dash = (s) => String(s).replace(/ — /g, `${NB}— `); // a dash keeps to the words before it, never starts a line
+  const warns = w.warn.map((x) => `<span class="hl-review-warn hl-heavy">${esc(dash(x))}</span>`).join('');
+  return `<div class="hl-file hl-review">`
+    + `<span class="hl-file-path" title="${esc(path)}">${esc(path)}</span>`
+    + `<span class="hl-file-kind">${esc(dash(w.detail))}</span>`
+    + `<span class="hl-file-size${r.state === 'in-default' ? '' : ' muted'}">${esc(dash(w.state))}</span>`
+    + `${warns ? `<span class="hl-review-warns">${warns}</span>` : ''}</div>`; // after the state: on a phone the line reads state, then what is wrong
 }
 
 const statusWord = (st) => STATUS_LABELS[st] || st;
@@ -140,6 +155,7 @@ function normsHTML(d) {
     + row(`${num(n.lines)} ${plural(n.lines, 'line', 'lines')}`, `${esc(tr('in one CLAUDE.md — the docs of Claude Code: a longer file takes more context, and Claude follows it worse'))}${DOT}<a href="${DOCS_URL}" target="_blank" rel="noopener noreferrer">${tr('the docs')}</a>`)
     + row(`${num(n.file_chars)} ${plural(n.file_chars, 'character', 'characters')}`, esc(tr('in one file — from here Claude Code itself warns «Large CLAUDE.md will impact performance» (on a window of 200k; on a larger window later)')))
     + row(`${num(n.total_chars)} ${plural(n.total_chars, 'character', 'characters')}`, esc(tr('in all the instructions of a session together — «Instruction files will impact performance»')))
+    + (!d.review_limits ? '' : row(`${num(d.review_limits.bytes)}${NB}${tr('bytes')}`, `${esc(keepNumbers(tr('REVIEW.md with the files it includes by @, at most {n} of them — code review reads it from the default branch (origin/HEAD), never from the working copy; a file that reaches the limit is skipped whole').replace('{n}', num(d.review_limits.files))))}${DOT}<a href="${REVIEW_DOCS_URL}" target="_blank" rel="noopener noreferrer">${tr('the docs')}</a>`))
     + `<div class="muted hl-hint">${esc(tr('A file imported with @ loads together with the CLAUDE.md and counts too. What is needed only now and then goes into .claude/rules with paths: or into the CLAUDE.md of a subfolder — they load only when Claude works with those files.'))}</div>`
     + '</div>';
 }

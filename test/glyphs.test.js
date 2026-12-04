@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  glyphsOn, frameWait, strainStep, repaintEvery, UNSTRAINED, STRAIN_FRAME_MS, STRAIN_REPAINT_MS, STRAIN_HOLD_MS, REPAINT_MS, NARROW_REPAINT_MS, IDLE_MS, sceneClock, makePing, reveal, livePings, addPing, terrain, shade, depthShade, glyphAt, isBackground, BACKGROUND, LAYERS, MAX_PINGS, FORM_AT, FORM_PX,
+  glyphsOn, frameWait, strainStep, frameStep, FRAME_RUN, repaintEvery, UNSTRAINED, STRAIN_FRAME_MS, STRAIN_REPAINT_MS, STRAIN_HOLD_MS, REPAINT_MS, NARROW_REPAINT_MS, IDLE_MS, sceneClock, makePing, reveal, livePings, addPing, terrain, shade, depthShade, glyphAt, isBackground, BACKGROUND, LAYERS, MAX_PINGS, FORM_AT, FORM_PX,
 } from '../public/js/glyphs.js';
 
 const mid = () => 0.5;
@@ -212,4 +212,94 @@ test('the background draws rarely while frames come late, and back at every fram
   assert.match(body('draw'), /strain = strainStep\(strain, now - frameAt, askedWait, now\)/);
   assert.match(body('next'), /frameWait\(narrow, strain\.strained\)/);
   assert.match(body('cancel'), /frameAt = null/, 'the time the background stood counted as a late frame');
+});
+
+// power, an outside monitor) every frame read as a frame late and the background swung between 8 frames a second and full
+// speed; one short gap of a jittery display set it too low for good (8 of 20 runs slowed a free Mac). A display with
+// jitter, seeded: the gap after a timer waits for the next frame of the display.
+const seeded = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+// phases: [frame of the display, jitter ±ms, how long, frames of the display a frame takes (busy Mac) or 1]
+function display(seed, phases, { outlierAt = -1 } = {}) {
+  const r = seeded(seed);
+  let s = UNSTRAINED, now = 0, i = 0, slowed = 0, firstSlow = -1;
+  for (const [p, jitter, ms, frames = () => 1] of phases) {
+    const end = now + ms;
+    while (now < end) {
+      const wait = frameWait(false, s.strained);
+      let gap = wait ? (Math.ceil(wait / p) + r()) * p : frames(r) * p;
+      gap += (r() * 2 - 1) * jitter;
+      if (i === outlierAt) gap = 4.5;
+      now += gap; i += 1;
+      const was = s.strained;
+      s = strainStep(s, gap, wait, now);
+      if (s.strained && !was) { slowed += 1; if (firstSlow < 0) firstSlow = i; }
+    }
+  }
+  return { s, slowed, firstSlow, frames: i };
+}
+const HZ120 = 1000 / 120, HZ60 = 1000 / 60;
+
+test('CK-1025: a display switched from 120 to 60 Hz on a free Mac keeps the background at full speed', () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    for (const jitter of [0.6, 1.5]) {
+      const { s, slowed } = display(seed, [[HZ120, jitter, 5000], [HZ60, jitter, 60_000]]);
+      assert.equal(slowed, 0, `seed ${seed}, ±${jitter} ms: the background slowed down ${slowed}× on a free Mac after 120 → 60 Hz`);
+      // the mean of a run, within the jitter of FRAME_RUN gaps
+      assert.ok(Math.abs(s.frameMs - HZ60) < HZ60 * 0.1, `seed ${seed}: the frame of the display is ${s.frameMs.toFixed(2)} ms at 60 Hz`);
+      const back = display(seed, [[HZ60, jitter, 5000], [HZ120, jitter, 5000]]).s;
+      assert.ok(Math.abs(back.frameMs - HZ120) < HZ120 * 0.1, `seed ${seed}: 60 → 120 Hz left the frame at ${back.frameMs.toFixed(2)} ms`);
+    }
+  }
+});
+
+test('CK-1025: one short gap of a jittery display does not slow a free Mac down', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const at = 50 + Math.floor(seeded(seed * 7)() * 2000);
+    const { s, slowed } = display(seed, [[HZ120, 1.5, 30_000]], { outlierAt: at });
+    assert.equal(slowed, 0, `seed ${seed}: a 4.5 ms gap at frame ${at} slowed the background down`);
+    assert.ok(Math.abs(s.frameMs - HZ120) < HZ120 * 0.1, `seed ${seed}: the frame of the display is ${s.frameMs.toFixed(2)} ms`);
+  }
+  // a run that came out a little short of the frame known moves it only halfway: the jitter of one run does not set it low
+  const run = { n: FRAME_RUN - 1, sum: (FRAME_RUN - 1) * 7.5, min: 7.5, max: 7.5 };
+  assert.ok(Math.abs(frameStep({ frameMs: HZ120, run }, 7.5, 0).frameMs - (HZ120 + 7.5) / 2) < 1e-9);
+  assert.ok(Math.abs(frameStep({ frameMs: HZ120, run: { ...run, sum: (FRAME_RUN - 1) * HZ60, min: HZ60, max: HZ60 } }, HZ60, 0).frameMs - HZ60) < 1e-9, 'a display at another rate is taken at once');
+});
+
+test('CK-1025: a busy Mac is still found out — learning the frame anew does not take its late frames for a slower display', () => {
+  // a busy Mac misses frames of the display: two or three of them a frame, at 120 Hz — and at 60
+  for (const p of [HZ120, HZ60]) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { slowed, firstSlow } = display(seed, [[p, 0.6, 3000], [p, 0.6, 3000, (r) => (r() < 0.5 ? 2 : 3)]]);
+      const freeFrames = Math.ceil(3000 / p);
+      assert.ok(slowed >= 1 && firstSlow - freeFrames <= 20, `seed ${seed}, ${p.toFixed(1)} ms: a busy Mac slowed the background down after ${firstSlow - freeFrames} frames`);
+    }
+  }
+  // the very same frames, two of the display each, steady: that is a 60 Hz display, and the run learns it
+  assert.equal(display(1, [[HZ120, 0.6, 3000], [HZ120, 0, 30_000, () => 2]]).slowed, 0);
+});
+
+test('CK-1025: the background goes back to every frame by the average lateness, not by the clock alone', () => {
+  let s = UNSTRAINED;
+  for (let i = 0; i < 30; i++) s = strainStep(s, HZ120, 0, i * HZ120);
+  let now = 1000;
+  for (let i = 0; i < 60 && !s.strained; i++) { now += 40; s = strainStep(s, 40, 0, now); }
+  assert.equal(s.strained, true, 'frames at 25 a second on a 120 Hz display did not slow the background down');
+  const since = s.since;
+  // still busy past STRAIN_HOLD_MS: frames after the timer come late — under the threshold to slow down, over a third of it
+  const busy = STRAIN_FRAME_MS + 2.6 * HZ120;
+  while (now < since + STRAIN_HOLD_MS + 3000) { now += busy; s = strainStep(s, busy, STRAIN_FRAME_MS, now); }
+  assert.ok(s.late > 1 / 3 && s.late < 1, `the average is ${s.late.toFixed(2)}`);
+  assert.equal(s.strained, true, 'a Mac still busy after STRAIN_HOLD_MS got every frame back');
+  // on time again: the average falls below a third of the threshold some frames later, not at once
+  now += STRAIN_FRAME_MS + HZ120;
+  s = strainStep(s, STRAIN_FRAME_MS + HZ120, STRAIN_FRAME_MS, now);
+  assert.equal(s.strained, true, 'one frame on time brought every frame back while the average is still late');
+  let n = 1;
+  while (s.strained && n < 100) { now += STRAIN_FRAME_MS + HZ120; s = strainStep(s, STRAIN_FRAME_MS + HZ120, STRAIN_FRAME_MS, now); n += 1; }
+  assert.ok(!s.strained && s.late <= 1 / 3, `frames on time did not bring every frame back in ${n}`);
 });

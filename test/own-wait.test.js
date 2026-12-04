@@ -307,3 +307,26 @@ test('a quote of the helper\'s message in a tool\'s answer or in Claude\'s words
   const queuedMsg = JSON.stringify({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: `<agent-message from="${task}"> done </agent-message>`, commandMode: 'prompt' } });
   assert.equal(ownWaitIn([...lines, queuedMsg, says('in'), system(), wake])?.own, false, 'its message queued while Claude worked did not count');
 });
+
+test('a hand-back or a final notification quoted in a tool\'s answer or in Claude\'s words does not end the helper', () => {
+  const task = 'a0267c93c8e7985e2';
+  const lines = [human('send it back'),
+    JSON.stringify({ type: 'assistant', timestamp: at(), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_H', name: 'SendMessage', input: { to: task, message: 'fix' } }] } }),
+    JSON.stringify({ type: 'user', timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_H', content: [{ type: 'text', text: 'resumed' }] }] }, toolUseResult: { success: true, resumedAgentId: task } }),
+    says('Sent; waiting for its fixes.'), system()];
+  assert.equal(ownWaitIn(lines)?.own, true);
+  const grep = (text) => [human('what did it report last time?'), tool('toolu_G', 'grep -n hand-back t.jsonl'), result('toolu_G', text), says('This.'), system()];
+  assert.equal(ownWaitIn([...lines, ...grep(`11570\n${handBack(task)}`)])?.own, true, 'an old hand-back in a tool\'s answer ended the helper');
+  assert.equal(ownWaitIn([...lines, ...grep(`11571\n${finished(task)}`)])?.own, true, 'an old final notification in a tool\'s answer ended the helper');
+  assert.equal(ownWaitIn([...lines, ...grep(`<task-notification>\n<tool-use-id>toolu_H</tool-use-id>\n<status>completed</status>\n</task-notification>`)])?.own, true, 'a quote naming the step ended it');
+  assert.equal(ownWaitIn([...lines, human('quote it'), says(handBack(task)), system()])?.own, true, 'a hand-back in Claude\'s words ended the helper');
+  // what Claude Code hands in still ends it: the person's line, a queued command, a queue operation
+  assert.equal(ownWaitIn([...lines, human(handBack(task)), says('In.')])?.own, false, 'the hand-back handed in did not end it');
+  const queuedCmd = (text) => JSON.stringify({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: text, commandMode: 'task-notification' } });
+  assert.equal(ownWaitIn([...lines, queuedCmd(handBack(task)), says('In.')])?.own, false, 'the hand-back queued while Claude worked did not end it');
+  assert.equal(ownWaitIn([...lines, queuedCmd(finished(task)), says('In.')])?.own, false, 'the final notification queued did not end it');
+  assert.equal(ownWaitIn([...lines, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: at(), content: finished(task) }), says('In.')])?.own, false);
+  // one block may name several works: «3 background agents didn't finish before the previous session ended»
+  const orphans = `<task-notification>\n<task-id>a3f1d1b00f8898eb6</task-id>\n<task-id>${task}</task-id>\n<status>stopped</status>\n<summary>2 background agents didn't finish before the previous session ended</summary>\n</task-notification>`;
+  assert.equal(ownWaitIn([...lines, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: at(), content: orphans }), says('In.')])?.own, false, 'the second work a block names was not ended');
+});

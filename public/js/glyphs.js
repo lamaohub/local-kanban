@@ -33,18 +33,32 @@ export const STRAIN_REPAINT_MS = 500;
 export const STRAIN_HOLD_MS = 10_000;
 const STRAIN_EASE = 0.1;
 const LATE_CAP = 4;
-export const UNSTRAINED = Object.freeze({ late: 0, strained: false, since: -Infinity, frameMs: 1000 / 60 });
+export const FRAME_RUN = 16; // a quarter of a second at 60 Hz: a busy Mac is found out before (12 frames at 50 a second on 120 Hz)
+export const UNSTRAINED = Object.freeze({ late: 0, strained: false, since: -Infinity, frameMs: 1000 / 60, run: null });
+/** The frame of the display after a frame `gap` ms after the last one, asked `wait` ms apart: { frameMs, run }. A run is
+    gaps in a row no further apart than half the shortest of them (a jittery display; a busy Mac misses whole frames); its
+    mean after FRAME_RUN gaps is the frame — averaged with the one known if they are close, so jitter does not set it low. Pure. */
+export function frameStep(s, gap, wait) {
+  if (wait) return { frameMs: s.frameMs, run: null }; // after a timer the gap is not a frame of the display
+  if (!(gap >= 4)) return { frameMs: s.frameMs, run: s.run }; // under 4 ms — two callbacks of one frame
+  const r = s.run, min = Math.min(r ? r.min : gap, gap), max = Math.max(r ? r.max : gap, gap);
+  const run = r && max - min <= min / 2 ? { n: r.n + 1, sum: r.sum + gap, min, max } : { n: 1, sum: gap, min: gap, max: gap };
+  if (run.n < FRAME_RUN) return { frameMs: s.frameMs, run };
+  const mean = run.sum / run.n;
+  return { frameMs: Math.abs(mean - s.frameMs) <= s.frameMs / 4 ? (mean + s.frameMs) / 2 : mean, run: null };
+}
 /** The next state after a frame `gap` ms after the last one, asked `wait` ms apart, at `now`. Pure. */
 export function strainStep(s, gap, wait, now) {
-  const frameMs = !wait && gap >= 4 ? Math.min(s.frameMs, gap) : s.frameMs; // under 4 ms — two callbacks of one frame
+  const frame = frameStep(s, gap, wait);
+  const { frameMs } = frame;
   const late = Math.min(LATE_CAP, Math.max(0, (gap - wait - (wait ? 2 : 1) * frameMs) / frameMs) || 0); // one long hitch counts as a few
   const avg = s.late + STRAIN_EASE * (late - s.late);
   if (s.strained) {
     const strained = now - s.since < STRAIN_HOLD_MS || avg > STRAIN_LATE / 3;
-    return { late: avg, strained, since: s.since, frameMs };
+    return { ...frame, late: avg, strained, since: s.since };
   }
   const strained = avg > STRAIN_LATE;
-  return { late: avg, strained, since: strained ? now : s.since, frameMs };
+  return { ...frame, late: avg, strained, since: strained ? now : s.since };
 }
 /** How often the symbols of the layers are worked out anew (the frame between only moves them). Pure. */
 export function repaintEvery(narrow, strained = false) {

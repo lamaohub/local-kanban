@@ -209,7 +209,7 @@ test('the page shows «Fix» on a long CLAUDE.md and on a heavy one, not on one 
   const fixAt = src.indexOf('const statusWord =');
   const box = { ...rules, tr: (s) => s, esc: (s) => String(s), ic: () => '', plural: (n, a, b) => (n === 1 ? a : b), num: String, size: () => '', DOT: ' · ',
     stateHTML: () => '', fileHTML: () => '', opened: new Set(), fixes: {}, STATUS_LABELS: { todo: 'To do', doing: 'Doing', review: 'Review' },
-    liveBadge: () => '' };
+    liveBadge: () => '', fmtNum: String, reviewHTML: () => '' };
   vm.createContext(box);
   vm.runInContext(`${src.slice(fixAt, src.indexOf('\n}\n', fixAt) + 2)}\n${src.slice(at, src.indexOf('\n}\n', at) + 2)}\nthis.row = projectHTML;`, box);
   const norms = { lines: 200, file_chars: 40000, total_chars: 120000 };
@@ -219,6 +219,10 @@ test('the page shows «Fix» on a long CLAUDE.md and on a heavy one, not on one 
   assert.match(row(40001, 10), /class="btn-ghost hl-fix"/, 'a heavy CLAUDE.md has no «Fix»');
   assert.doesNotMatch(row(5000, 150), /hl-fix/, 'a CLAUDE.md within the norms has «Fix»');
   assert.doesNotMatch(box.row({ slug: 'x', name: 'X', main: null, files: [], nested: [], chars: 0, lines: 0 }, d), /hl-fix/);
+  const onlyHere = { state: 'absent', branch: 'origin/main', work: { size: 1 }, others: [], others_n: 0 };
+  assert.match(box.row({ slug: 'x', name: 'X', main: null, files: [], nested: [], chars: 0, lines: 0, review: onlyHere }, { ...d, review_limits: { files: 8, bytes: 150000 } }),
+    /<span class="hl-review-tag hl-heavy">REVIEW\.md only in the working copy<\/span>/);
+  assert.doesNotMatch(box.row({ slug: 'x', name: 'X', main: null, files: [], nested: [], chars: 0, lines: 0, review: { state: 'not-repo' } }, d), /hl-review-tag/);
 });
 
 test('the row of a project says what became of its fix: the task, and Claude on it (CK-967)', async () => {

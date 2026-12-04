@@ -120,7 +120,7 @@ test('a helper that ended and writes on runs again; a notification with no step 
   // ended again: Claude Code names only the helper, no step
   const again = await chat.transcriptChat(session(start + line({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(Date.now() + 60_000).toISOString(), content: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>' }), woken));
   assert.equal(agent(again).running, false, 'an end naming no step was thrown away');
-  assert.equal(chat.notification({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\n<status>completed</status>\n</task-notification>' }), null);
+  assert.deepEqual(chat.notifications({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\n<status>completed</status>\n</task-notification>' }), []);
 });
 
 test('a workflow is a helper in the background, named by its launch, ended by its notification', async () => {
@@ -263,4 +263,47 @@ test('a task_status record ends a running helper, and a late one leaves an ended
   assert.equal(agent(c).running, true, 'a running status ended the helper');
   c = await chat.transcriptChat(session(start + note(20, 'a1', 'completed', 'h1') + status(900, 'a1', 'completed'), { a1: ['h1', side(6, 'Bash', 'Open the page')] }));
   assert.equal(agent(c).ms, 18_000, 'a late record stretched the run');
+});
+
+const interim = (s, agent, id) => line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(s), content: `<task-notification>\n<task-id>${agent}</task-id>\n${id ? `<tool-use-id>${id}</tool-use-id>\n` : ''}<status>completed</status>\n<summary>Agent "x" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running; the result below may be interim.</note>\n</task-notification>` });
+const lines = (text) => text.split('\n').filter(Boolean);
+test('an interim notification of a helper does not end it in the chat, as it does not for the card', async () => {
+  const start = user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'Check the app', prompt: 'x' }) + launched(3, 'h1', 'a1') + said(4, 'Waiting.') + end(5)
+    + interim(30, 'a1', 'h1') + said(31, 'It waits for its run; waiting for its report.') + end(32);
+  const helpers = { a1: ['h1', side(6, 'Bash', 'Open the page')] };
+  let c = await chat.transcriptChat(session(start, helpers));
+  assert.equal(wait.ownWaitIn(lines(start))?.own, true);
+  assert.equal(agent(c).running, true, 'the chat showed the helper ended on its interim notification');
+  assert.equal(agent(c).ms, undefined);
+  c = await chat.transcriptChat(session(start + note(90, 'a1', 'completed', 'h1'), helpers));
+  assert.equal(agent(c).running, false, 'the final notification did not end the helper');
+  assert.equal(agent(c).ms, 88_000);
+  // the interim one next to the final one of another helper in one line: each counts for its own
+  const two = line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(40), content: JSON.parse(interim(40, 'a1', 'h1')).content + '\n' + JSON.parse(note(40, 'a2', 'completed', 'h2')).content });
+  c = await chat.transcriptChat(session(user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'x', prompt: 'x' }) + launched(3, 'h1', 'a1')
+    + call(4, 'h2', 'Agent', { description: 'y', prompt: 'y' }) + launched(5, 'h2', 'a2') + end(6) + two, helpers));
+  assert.deepEqual(tools(c).map((t) => t.running), [true, false]);
+});
+
+test('a refused background step is a failed step in the chat, not background work', async () => {
+  const refused = line({ type: 'user', timestamp: at(3), toolUseResult: 'Error: Permission for this action was denied', message: { content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'Permission for this action was denied by the Claude Code auto mode classifier.' }] } });
+  const text = user(1, 'Ship it') + call(2, 'b1', 'Bash', { command: 'sh deploy.sh', run_in_background: true }) + refused + said(4, 'The check stopped it.') + end(5);
+  assert.equal(wait.ownWaitIn(lines(text))?.own, false);
+  const [step] = tools(await chat.transcriptChat(session(text)));
+  assert.equal(step.bg, undefined, 'a launch that never ran was drawn as background work');
+  assert.equal(step.running, false);
+  assert.equal(step.error, true);
+  assert.equal(step.ms, 1000);
+});
+
+test('a launch naming no work learns it from the interim notification, and its end by the work alone counts', async () => {
+  const bare = (s, id) => answer(s, id, 'Async agent launched successfully.', { isAsync: true, status: 'async_launched', description: 'x' });
+  const start = user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'Check the app', prompt: 'x' }) + bare(3, 'h1') + said(4, 'Waiting.') + end(5)
+    + interim(30, 'a1', 'h1') + said(31, 'Waiting for its report.') + end(32);
+  const ended = start + note(90, 'a1', 'completed');
+  const helpers = { a1: ['h1', side(6, 'Bash', 'Open the page')] };
+  assert.equal(agent(await chat.transcriptChat(session(start, helpers))).running, true);
+  assert.equal(wait.ownWaitIn(lines(start))?.own, true);
+  assert.equal(agent(await chat.transcriptChat(session(ended, helpers))).running, false, 'the chat missed the end naming only the work');
+  assert.equal(wait.ownWaitIn(lines(ended))?.own, false, 'the card held the helper at work for two hours');
 });

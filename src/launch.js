@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { HOST_SESSION_RE, SESSION_ID_RE } from './claude-sessions.js';
 import { claudeBin } from './config.js';
 import { bin as fullPath, onPath } from './bin-path.js'; // `bin` is the claude a launch is given
+import { userEnv } from './user-env.js';
 
 /** What the Claude app takes in `?q=` (WA in its URL handler); longer text is refused, not cut. */
 export const PROMPT_MAX = 14336;
@@ -163,8 +164,9 @@ export function launchProblem({ mode, text, resume, host, keys, effort }) {
   return null;
 }
 
+/** Run a `{cmd, args}` of launchSpec/commandSpec: `{err, text}`. */
 export function runLaunch(spec) {
   return new Promise((resolve) => {
-    execFile(spec.cmd, spec.args, { timeout: 15000 }, (err, out, errOut) => resolve({ err, text: `${out || ''}${errOut || ''}`.trim() }));
+    execFile(spec.cmd, spec.args, { timeout: 15000, env: userEnv() }, (err, out, errOut) => resolve({ err, text: `${out || ''}${errOut || ''}`.trim() }));
   });
 }

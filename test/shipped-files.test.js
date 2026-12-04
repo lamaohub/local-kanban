@@ -103,6 +103,41 @@ test('the request to support the project points at a page that exists', () => {
     'the About section stopped linking to the page');
 });
 
+// The npm page renders the packaged READMEs and does not promise to resolve a relative image path, and docs/ is not in
+// the package at all: every picture in a shipped .md is an absolute https address, and one into this repository
+// points at a file that exists here (the public repository is a slice of this tree).
+test('every picture in a shipped markdown file has an absolute address to a file that exists', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const md = [];
+  const walk = (rel) => {
+    const abs = join(ROOT, rel);
+    if (!existsSync(abs)) return;
+    if (!rel.endsWith('/')) { if (rel.endsWith('.md')) md.push(rel); return; }
+    for (const e of readdirSync(abs, { withFileTypes: true })) {
+      if (e.name === 'node_modules') continue;
+      walk(rel + e.name + (e.isDirectory() ? '/' : ''));
+    }
+  };
+  for (const f of pkg.files) walk(f);
+  assert.ok(md.includes('README.md') && md.includes('README.ru.md'), `the READMEs are not among the shipped files: ${md}`);
+  let seen = 0;
+  for (const rel of md) {
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    const urls = [
+      ...[...text.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/g)].map((m) => m[1]),
+      ...[...text.matchAll(/\ssrcset="([^"]*)"/g)].flatMap((m) => m[1].split(',').map((c) => c.trim().split(/\s+/)[0])),
+      ...[...text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)].map((m) => m[1]),
+    ];
+    for (const url of urls) {
+      seen += 1;
+      assert.match(url, /^https:\/\//, `${rel}: the picture ${url} has a relative address — the npm page may not show it`);
+      const own = url.match(/^https:\/\/raw\.githubusercontent\.com\/lamaohub\/local-kanban\/main\/([^?#]+)/);
+      if (own) assert.ok(existsSync(join(ROOT, own[1])), `${rel}: ${url} points at ${own[1]}, which is not in the repository`);
+    }
+  }
+  assert.ok(seen > 0, 'no pictures found in the READMEs — the patterns above stopped matching');
+});
+
 // grep -q leaves on the first match and curl dies writing the rest (code 23): under pipefail a good page failed the
 // step whenever curl had not finished in time. A shell line goes on after a trailing backslash, and the workflows
 // wrap long commands that way: the lines are joined before looking, or `curl … \` + `| grep -q …` slips past.

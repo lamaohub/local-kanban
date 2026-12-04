@@ -4,6 +4,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { bin as fullPath } from '../src/bin-path.js';
 import { join } from 'node:path';
 import { importsOf, ruleIsScoped, everywhere, projectHealth, healthView, NORMS, WALK_AT_ONCE } from '../src/health.js';
 import { fileState, healthGroups, healthCounts, startTotal, walkBarHTML, walkPct } from '../public/js/health-rules.js';
@@ -119,4 +121,109 @@ test('the route of «Health» does not wait for the walk: the boot of the page s
   const body = health.slice(health.indexOf('export async function renderHealth'));
   const firstAwait = body.search(/\n[^\n]*await [^\n]*api\('GET', '\/api\/health'/);
   assert.ok(firstAwait > 0 && body.slice(0, firstAwait).includes('walkBar()'), 'the bar is not drawn before the walk is awaited');
+});
+
+// only local refs: a clone with REVIEW.md on origin/main and a changed working copy, a repository where REVIEW.md is only
+// in another branch and the working copy, one without origin/HEAD, one without a remote, a folder outside git.
+test('CK-1097: REVIEW.md of the default branch, its size and includes; only in the working copy or another branch — said', async () => {
+  const { reviewOf, reviewIncludes, REVIEW_LIMITS } = await import('../src/health.js');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_NOSYSTEM: '1' };
+  const g = (dir, ...args) => execFileSync(fullPath('git'), ['-C', dir, ...args], { env, encoding: 'utf8' });
+  const commit = (dir, files, msg) => {
+    for (const [name, text] of Object.entries(files)) put(join(dir, name).slice(root.length + 1), text);
+    g(dir, 'add', '-A'); g(dir, 'commit', '-q', '-m', msg);
+  };
+  const git = join(root, 'git');
+  mkdirSync(git, { recursive: true });
+
+  // 1: REVIEW.md on main with two includes (a subfolder path and a missing name are no includes), a changed working copy
+  const seed = join(git, 'seed');
+  g(git, 'init', '-q', '-b', 'main', seed);
+  const review = 'Rules\n@rules-a.md\n@docs/deep.md\n@nope.md\n```\n@rules-b.md\n```\n@.claude/skills/api/SKILL.md\n';
+  commit(seed, { 'REVIEW.md': review, 'rules-a.md': 'a'.repeat(100), 'rules-b.md': 'b', 'docs/deep.md': 'd', '.claude/skills/api/SKILL.md': 's'.repeat(50), 'sub/x.txt': 'x' }, 'one');
+  g(seed, 'branch', 'feature');
+  g(git, 'clone', '-q', '--bare', seed, join(git, 'one.git'));
+  g(git, 'clone', '-q', join(git, 'one.git'), join(git, 'one'));
+  const one = join(git, 'one');
+  const repos = new Map();
+  let r = await reviewOf(one, repos);
+  assert.equal(r.state, 'in-default');
+  assert.equal(r.branch, 'origin/main');
+  assert.equal(r.size, Buffer.byteLength(review));
+  assert.deepEqual(r.includes, { files: 2, bytes: Buffer.byteLength(review) + 100 + 50 }, 'rules-a.md and the skill; not a subfolder, a missing file or a fenced line');
+  assert.deepEqual(r.work, { size: Buffer.byteLength(review), same: true });
+  assert.equal(r.root, undefined, 'the project is the root of its repository');
+  writeFileSync(join(one, 'REVIEW.md'), `${review}more\n`);
+  r = await reviewOf(join(one, 'sub'), new Map());
+  assert.equal(r.work.same, false, 'the working copy differs from origin/main');
+  assert.equal(r.root, join(git, 'one'), 'a project in a subfolder names the root whose REVIEW.md it is');
+  assert.deepEqual(reviewIncludes('@a.md\n  @b.md  \nsee @c.md\n@d/e.md\n@.claude/skills/x/SKILL.md\n@.claude/skills/x/y/SKILL.md'), ['a.md', 'b.md', '.claude/skills/x/SKILL.md']);
+
+  // 2: not on main — only in another branch and in the working copy
+  const two = join(git, 'two-seed');
+  g(git, 'init', '-q', '-b', 'main', two);
+  commit(two, { 'a.txt': 'a' }, 'one');
+  g(two, 'checkout', '-q', '-b', 'docs');
+  commit(two, { 'REVIEW.md': 'x' }, 'review');
+  g(two, 'checkout', '-q', 'main');
+  g(git, 'clone', '-q', two, join(git, 'two'));
+  writeFileSync(join(git, 'two', 'REVIEW.md'), 'local');
+  r = await reviewOf(join(git, 'two'), repos);
+  assert.equal(r.state, 'absent');
+  assert.equal(r.branch, 'origin/main');
+  assert.deepEqual(r.others, ['origin/docs']);
+  assert.equal(r.work.size, 5);
+
+  // 3: a remote without origin/HEAD; 4: no remote at all; 5: a folder outside git
+  g(join(git, 'two'), 'remote', 'set-head', 'origin', '-d');
+  assert.equal((await reviewOf(join(git, 'two'), new Map())).state, 'no-default');
+  assert.equal((await reviewOf(two, new Map())).state, 'no-remote');
+  assert.deepEqual((await reviewOf(two, new Map())).others, ['docs'], 'a local branch too');
+  put('plain/a.txt', 'a');
+  assert.equal((await reviewOf(join(root, 'plain'), new Map())).state, 'not-repo');
+
+  // the answer of GET /api/health carries it per project and the limits of the docs
+  const v = await healthView([{ slug: 'one', name: 'One', path: one }, { slug: 'away', name: 'Away', path: null }]);
+  assert.deepEqual(v.review_limits, REVIEW_LIMITS);
+  assert.deepEqual(REVIEW_LIMITS, { files: 8, bytes: 150000 });
+  assert.equal(v.projects[0].review.state, 'in-default');
+  assert.equal(v.projects[1].review, undefined, 'no folder — nothing asked');
+});
+
+test('CK-1097: the words of the REVIEW.md line — a warning only when code review will not see it as it is, every word translated', async () => {
+  const { reviewWords } = await import('../public/js/health-rules.js');
+  const { readFileSync } = await import('node:fs');
+  const dict = readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8');
+  const keys = new Set();
+  const tr = (s) => { keys.add(s); return `<${s}>`; };
+  const w = (r) => reviewWords(r, { files: 8, bytes: 150000 }, { tr, fmtNum: (n) => String(n), plural: (n, one, many) => (n === 1 ? one : many) });
+
+  const fine = w({ state: 'in-default', branch: 'origin/main', size: 1200, work: { size: 1200, same: true }, others: ['feature'], others_n: 1 });
+  assert.equal(fine.tag, '', 'in the default branch and the same in the working copy — nothing to warn of');
+  assert.deepEqual(fine.warn, []);
+  assert.match(fine.state, /1200 bytes/);
+  assert.match(w({ state: 'in-default', branch: 'origin/main', size: 10, work: { size: 11, same: false } }).tag, /differs/);
+  const big = w({ state: 'in-default', branch: 'origin/main', size: 100, includes: { files: 9, bytes: 150000 } });
+  assert.equal(big.warn.length, 2, 'more than eight files and the byte limit reached');
+  assert.equal(w({ state: 'in-default', branch: 'origin/main', size: 149999 }).warn.length, 0);
+  assert.equal(w({ state: 'in-default', branch: 'origin/main', size: 150000 }).warn.length, 1, 'a file that reaches the limit is skipped');
+
+  const onlyWork = w({ state: 'absent', branch: 'origin/main', work: { size: 5 }, others: [], others_n: 0 });
+  assert.match(onlyWork.tag, /only in the working copy/);
+  assert.equal(onlyWork.warn.length, 1);
+  const onlyBranch = w({ state: 'absent', branch: 'origin/main', work: null, others: ['a', 'b', 'c', 'd', 'e'], others_n: 7 });
+  assert.match(onlyBranch.tag, /not in the default branch/);
+  assert.match(onlyBranch.warn[0], /a, b, c, d, e \(\+2\)$/);
+  const none = w({ state: 'absent', branch: 'origin/main', work: null, others: [], others_n: 0 });
+  assert.equal(none.tag, '', 'no REVIEW.md anywhere — said, not warned of');
+  assert.match(none.state, /not in \{branch\}|not in origin\/main/);
+  const noDefault = w({ state: 'no-default', work: { size: 1 }, others: [], others_n: 0 });
+  assert.match(noDefault.state, /no origin\/HEAD/);
+  assert.match(noDefault.tag, /no default branch/, 'a REVIEW.md with no default branch to read it from — warned of');
+  assert.match(w({ state: 'no-remote', work: null, others: [], others_n: 0 }).state, /no remote/);
+  assert.equal(w({ state: 'no-remote', work: null, others: [], others_n: 0 }).tag, '', 'no remote and no REVIEW.md — said, not warned of');
+  assert.equal(w({ state: 'no-remote', work: null, others: ['main'], others_n: 1 }).warn.length, 1);
+  for (const state of ['not-repo', 'no-git', 'unknown']) assert.equal(w({ state }).tag, '');
+  assert.equal(reviewWords(undefined, null, { tr, fmtNum: String, plural: (n, a) => a }), null);
+  for (const k of keys) assert.ok(dict.includes(`'${k}':`), `no Russian for «${k}»`);
 });

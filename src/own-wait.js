@@ -43,17 +43,38 @@ const RESUMED = /^\{"success":true,"message":"Resuming agent [^"\n]*","resumedAg
 const isObj = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 const NOTE_BLOCK = /<task-notification>[\s\S]*?<\/task-notification>/g;
 const INTERIM = /is waiting on its own background work|with background work of its own still running|the result below may be interim/;
+export const promptText = (p) => (typeof p === 'string' ? p
+  : Array.isArray(p) ? p.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : null);
+export function handedIn(d) {
+  if (d?.type === 'queue-operation') return d.operation === 'enqueue' && typeof d.content === 'string' ? d.content : null;
+  if (d?.type === 'attachment') return d.attachment?.type === 'queued_command' ? promptText(d.attachment.prompt) : null;
+  if (d?.type !== 'user' || d.isSidechain) return null;
+  const c = d.message?.content;
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c) || c.some((b) => b?.type === 'tool_result')) return null;
+  return c.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join('\n');
+}
+const handedText = (raw) => {
+  let d;
+  try { d = JSON.parse(raw); } catch { return null; }
+  return handedIn(d);
+};
+/** The notifications of a text Claude Code handed in: [{id, tasks, status, final}] — `final` unless the words are
+    interim. One block may name several works: «3 background agents didn't finish before the previous session ended». */
+export function notesIn(text) {
+  return [...String(text ?? '').matchAll(NOTE_BLOCK)].map(([b]) => ({
+    id: /<tool-use-id>([^<\s]+)<\/tool-use-id>/.exec(b)?.[1] || null, tasks: [...b.matchAll(/<task-id>([^<\s]+)<\/task-id>/g)].map((m) => m[1]),
+    status: /<status>([^<\s]+)<\/status>/.exec(b)?.[1] || 'completed', final: !INTERIM.test(b),
+  }));
+}
 /** Whether the raw transcript line `raw` tells of the end of the work started by step `id` (its task `task`). */
 export function endsIn(raw, id, task) {
   if (!raw.includes('<task-notification>') && !raw.includes('[Subagent hand-back]')) return false;
-  for (const [block] of String(raw).matchAll(NOTE_BLOCK)) {
-    const named = block.includes(`<tool-use-id>${id}</tool-use-id>`) || (task && block.includes(`<task-id>${task}</task-id>`));
-    if (named && !INTERIM.test(block)) return true;
-  }
-  // the raw line is JSON: the quotes of the tag come escaped
-  return Boolean(task) && raw.includes('[Subagent hand-back]') && fromHelper(raw, task);
+  const text = handedText(raw);
+  if (!text) return false;
+  if (notesIn(text).some((n) => n.final && (n.id === id || (task && n.tasks.includes(task))))) return true;
+  return Boolean(task) && text.includes('[Subagent hand-back]') && text.includes(`<agent-message from="${task}"`);
 }
-const fromHelper = (raw, task) => raw.includes(`<agent-message from=\\"${task}\\"`) || raw.includes(`<agent-message from="${task}"`);
 const STATUS_ENDS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
 export function statusEnds(raw, task) {
   if (!task || !raw.includes('"task_status"') || !raw.includes(task)) return false;
@@ -62,17 +83,13 @@ export function statusEnds(raw, task) {
   const a = d?.type === 'attachment' ? d.attachment : null;
   return a?.type === 'task_status' && a.taskId === task && STATUS_ENDS.has(a.status);
 }
-/* the helper's message as Claude Code hands it in — a line of the user, or a command queued while Claude was at work —
-   not a quote of it in Claude's words or in a tool's answer (Claude reading its own transcript) */
+/* the helper's message as Claude Code hands it in (`handedIn`), not as it waits in the queue — not a quote of it in
+   Claude's words or in a tool's answer (Claude reading its own transcript) */
 const helperWrote = (raw, task) => {
-  if (!fromHelper(raw, task) || raw.includes('"queue-operation"')) return false;
-  let d;
-  try { d = JSON.parse(raw); } catch { return false; }
-  if (d?.type === 'attachment') return d.attachment?.type === 'queued_command';
-  const c = d?.type === 'user' ? d.message?.content : null;
-  return typeof c === 'string' || (Array.isArray(c) && !c.some((b) => b?.type === 'tool_result'));
+  if (!raw.includes('<agent-message') || !raw.includes(task) || raw.includes('"queue-operation"')) return false;
+  return Boolean(handedText(raw)?.includes(`<agent-message from="${task}"`));
 };
-const notesOf = (raw, task) => [...String(raw).matchAll(NOTE_BLOCK)].some(([b]) => b.includes(`<task-id>${task}</task-id>`));
+const notesOf = (raw, task) => raw.includes('<task-notification>') && raw.includes(task) && notesIn(handedText(raw)).some((n) => n.tasks.includes(task));
 /** Whether the lines `rest` (raw, oldest first) tell of the end of work `id` (its task `task`). */
 export function endedAmong(rest, id, task) {
   let wrote = false;
@@ -80,6 +97,8 @@ export function endedAmong(rest, id, task) {
     if (endsIn(raw, id, task) || statusEnds(raw, task)) return true;
     if (task && wrote && notesOf(raw, task)) return true;
     if (task && helperWrote(raw, task)) wrote = true;
+    // both, and the end after it may name the work alone
+    if (!task && raw.includes(id) && raw.includes('<task-id>')) task = notesIn(handedText(raw)).find((n) => n.id === id)?.tasks[0] || null;
   }
   return false;
 }

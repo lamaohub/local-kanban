@@ -717,7 +717,7 @@ html[data-design="v3"] .drawer.drawer-full { padding-inline: max(18px, calc((100
 .link-x { cursor: pointer; color: var(--muted); font-weight: 700; }
 .link-x:hover { color: var(--danger); }
 .lbl-picker {
-  position: absolute; z-index: 10; background: var(--panel); border: 1px solid var(--border);
+  position: absolute; z-index: 60; background: var(--panel); border: 1px solid var(--border);
   border-radius: 9px; box-shadow: 0 8px 24px rgba(0,0,0,.1); padding: 6px;
   max-height: 280px; overflow-y: auto; width: 220px;
 }
@@ -2838,6 +2838,10 @@ a.hl-name:hover { color: var(--accent); }
 .hl-file-size { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hl-file-size.hl-long { color: var(--text); }
 .hl-file-size.hl-heavy { color: var(--accent); }
+.hl-review-tag { white-space: nowrap; }
+.hl-review-warns { grid-column: 1; }
+.hl-review-warn { display: block; }
+.hl-review .hl-file-size { white-space: normal; text-align: right; max-width: 24em; }
 @media (max-width: 640px) {
   .hl-norm { grid-template-columns: 1fr; }
   .hl-row { align-items: flex-start; }
@@ -2847,6 +2851,8 @@ a.hl-name:hover { color: var(--accent); }
   .hl-fixing { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; max-width: 50%; white-space: normal; text-align: right; }
   .hl-file { grid-template-columns: 1fr; }
   .hl-file-size { grid-column: 1; grid-row: auto; white-space: normal; }
+  .hl-review .hl-file-size { text-align: left; max-width: none; }
+  .hl-review-tag { white-space: normal; }
 }
 
 .call-overlay { z-index: 60; background: rgba(0,0,0,.34); }

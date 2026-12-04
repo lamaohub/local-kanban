@@ -16,6 +16,7 @@ import { clearKeys, inField, promptBox, tallBox, undim } from './prompt-box.js';
 import { HOOK_TIMEOUT_S, hookCommand, isOurs } from './claude-hooks.js';
 import { boardKb, readSettings } from './claude-settings.js';
 import { mcpArgs, settingsFile } from './profiles.js';
+import { USER_VARS } from './user-env.js';
 
 /** Permission modes the board offers for a background start; never one that skips the checks. */
 export const PERMISSION_MODES = ['auto', 'acceptEdits', 'manual', 'plan'];
@@ -47,8 +48,6 @@ export const tmuxArg = (s) => {
 /** argv for one tmux call running these commands in turn: [[cmd, ...args], ...]. */
 export const tmuxArgv = (commands) => ['-L', tmuxSocket(), ...commands.flatMap((c, i) => [...(i ? [';'] : []), ...c.map(tmuxArg)])];
 
-// What a terminal of the person has: who and where they are, the language, the ssh agent, proxies, certificates.
-const KEEP = /^(HOME|USER|LOGNAME|SHELL|PATH|TMPDIR|TMUX_TMPDIR|TZ|LANG|LANGUAGE|LC_\w+|TERM|COLORTERM|SSH_AUTH_SOCK|EDITOR|VISUAL|PAGER|__CF_USER_TEXT_ENCODING|COMMAND_MODE|XDG_\w+|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|(HTTP|HTTPS|NO|ALL|FTP)_PROXY|(http|https|no|all|ftp)_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/;
 // The person's own settings for Claude: an API key, Bedrock or Vertex, a config folder of their own.
 const OWN = /^(ANTHROPIC_\w+|CLAUDE_CODE_\w+|CLAUDE_CONFIG_DIR|AWS_\w+|GOOGLE_\w+|CLOUD_ML_REGION|VERTEX_REGION_\w+|DISABLE_\w+|MAX_THINKING_TOKENS|BASH_DEFAULT_TIMEOUT_MS|BASH_MAX_TIMEOUT_MS)$/;
 export const DEFAULT_LANG = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
@@ -58,7 +57,7 @@ export const NOT_FOR_BOARD = ['CLAUDE_CODE_SIMPLE'];
 export function cleanEnv(env = process.env) {
   const fromSession = Boolean(env.CLAUDECODE);
   const out = {};
-  for (const [k, v] of Object.entries(env)) if (KEEP.test(k) || (!fromSession && OWN.test(k) && !NOT_FOR_BOARD.includes(k))) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (USER_VARS.test(k) || (!fromSession && OWN.test(k) && !NOT_FOR_BOARD.includes(k))) out[k] = v;
   if (!out.LANG) out.LANG = DEFAULT_LANG;
   return out;
 }

@@ -8,6 +8,25 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.29]
+
+### Added
+
+- «Health → Instructions» shows the REVIEW.md of each project's repository: whether the default branch (`origin/HEAD`) has it and its size, with the files it includes by `@` against the limits of the Code Review docs (at most 8 files, under 150,000 bytes together). Code review reads REVIEW.md from the default branch, never from the working copy, so a REVIEW.md only in the working copy or only in another branch, or a working copy that differs from the default branch's, is a warning on the project's row. A repository without `origin/HEAD` or without a remote, and a folder outside git, are said plainly. Only local refs are read — nothing is fetched.
+
+### Changed
+
+- The test suite checks how the chat and the «Claude now» columns move on the real page code, not on its text: only what came in moves, nothing moves for «Reduce motion», after «Show earlier», in another session or under a reader who scrolled up, the words of a column fade in only when they change, and the columns and the chat rest after a slow answer — one that says nothing changed included.
+
+### Fixed
+
+- A helper sent back to work no longer reads as finished when Claude reads its own transcript: an old report of that helper, or an old notification of its end, quoted in a command's output used to end the wait, and the card said «waits for you» while the helper was still at work. Only what Claude Code itself hands to Claude ends it now.
+- The chat no longer shows a helper as finished while the card says it works in the background: a helper that ended its turn with work of its own still running sends an interim notice, and the chat now waits for its real end, as the card does. A background step refused before it ran (a permission denied) shows as a failed step, not as a finished background task.
+- A Terminal window the board opens — ▶ and «Continue» in Terminal, a command of the chat — and the Claude app it opens no longer inherit the board's own environment (`PORT`, `NODE_ENV=production`, pm2's variables, the board's `KB_*` settings). A Terminal the board started while it was closed kept them in all its windows, so a dev server started there took the board's port and `localhost` opened it instead of the board. If your Terminal was started by an older version of the board, quit it once to drop them.
+- The symbol background no longer swings between a few frames a second and full speed on a free Mac after the display changes its rate (120 → 60 Hz with ProMotion saving power, or a window moved to an outside monitor), and one uneven frame of a jittery display no longer slows it down. The frame of the display is learned anew from a run of even frames instead of the shortest gap ever seen; a busy Mac is still found out as quickly.
+- A label can be set from a card on a phone and from a card on the full screen: the label palette opened hidden under the card there, so no label could be picked. It now opens over the card, as the card's other menus do.
+- The logo at the top of the README is linked by its full address, as every other picture there, so the npm page shows it: a relative path is not guaranteed to resolve there.
+
 ## [2.0.0-beta.28]
 
 ### Changed

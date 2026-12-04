@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://www.npmjs.com/package/local-kanban"><img src="public/icon-192.png" alt="local-kanban" width="72" valign="middle" /></a> local-kanban
+  <a href="https://www.npmjs.com/package/local-kanban"><img src="https://raw.githubusercontent.com/lamaohub/local-kanban/main/public/icon-192.png" alt="local-kanban" width="72" valign="middle" /></a> local-kanban
   <br>
   Канбан-доска, с которой работает Claude Code
 </h1>

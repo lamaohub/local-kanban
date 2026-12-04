@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { claudeDir, expandPath } from './config.js';
+import { bin } from './bin-path.js';
 
 export const NORMS = { lines: 200, file_chars: 40000, total_chars: 120000 };
 const SKIP_BYTES = 4 * 1024 * 1024;
@@ -167,19 +169,129 @@ export async function projectHealth(dir, skip = new Set()) {
   };
 }
 
+export const REVIEW_LIMITS = { files: 8, bytes: 150000 };
+const REVIEW_FILE = 'REVIEW.md';
+const DEFAULT_REF = 'refs/remotes/origin/HEAD';
+const GIT_MS = 10_000; // a loaded machine starts git slowly; past this the line says «could not tell»
+const REFS_MAX = 400; // the branches looked into for a REVIEW.md off the default branch
+const REVIEW_READ_MAX = 1024 * 1024; // the root REVIEW.md is read for its includes up to this size
+const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', LC_ALL: 'C' };
+function git(dir, args, { input = '', buffer = false } = {}) {
+  return new Promise((done) => {
+    const child = execFile(bin('git'), ['-C', dir, ...args], { timeout: GIT_MS, maxBuffer: 8 * 1024 * 1024, env: gitEnv, encoding: buffer ? 'buffer' : 'utf8' },
+      (err, out, errOut) => done(err ? { err, out, errOut: String(errOut || '') } : { out }));
+    child.stdin?.on('error', () => { /* git left before reading it */ });
+    child.stdin?.end(input);
+  });
+}
+
+/** The include lines of a REVIEW.md: a line of only `@name`, outside fenced blocks; the names a review takes in. Pure. */
+export function reviewIncludes(text) {
+  const out = [];
+  let fence = null;
+  for (const raw of String(text).split('\n')) {
+    const f = raw.match(/^\s*(`{3,}|~{3,})/);
+    if (f) {
+      if (!fence) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const m = raw.trim().match(/^@(\S+)$/);
+    if (m && (!m[1].includes('/') || /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(m[1]))) out.push(m[1]);
+  }
+  return out;
+}
+
+/** `git cat-file --batch-check` read: one {size} or null (missing) per line asked. Pure. */
+export function parseBatchCheck(text, n) {
+  const lines = String(text).split('\n');
+  return Array.from({ length: n }, (_, i) => {
+    const m = (lines[i] || '').match(/^\S+ (\S+) (\d+)$/);
+    return m && m[1] === 'blob' ? { size: Number(m[2]) } : null;
+  });
+}
+
+const shortRef = (r) => r.replace(/^refs\/(heads|remotes)\//, '');
+
+/** REVIEW.md of the repository whose root is `top`. */
+async function reviewOfRepo(top) {
+  const out = { top };
+  let work = null;
+  try {
+    const s = await stat(join(top, REVIEW_FILE));
+    if (s.isFile()) work = { size: s.size };
+  } catch { /* not in the working copy */ }
+  const refs = await git(top, ['for-each-ref', '--format=%(refname)%09%(symref)', 'refs/heads', 'refs/remotes']);
+  if (refs.err) return { ...out, state: 'unknown', work };
+  let def = null;
+  const branches = [];
+  for (const line of refs.out.split('\n')) {
+    const [name, sym] = line.split('\t');
+    if (!name) continue;
+    if (name === DEFAULT_REF) { def = sym || null; continue; }
+    if (!name.endsWith('/HEAD')) branches.push(name);
+  }
+  const asked = [...(def ? [def] : []), ...branches.slice(0, REFS_MAX)];
+  const check = asked.length ? await git(top, ['cat-file', '--batch-check'], { input: asked.map((r) => `${r}:${REVIEW_FILE}\n`).join('') }) : { out: '' };
+  if (check.err) return { ...out, state: 'unknown', work };
+  const found = parseBatchCheck(check.out, asked.length);
+  const others = asked.filter((r, i) => found[i] && r !== def).map(shortRef);
+  const elsewhere = { work, others: others.slice(0, 5), others_n: others.length };
+  if (!def) {
+    const remotes = await git(top, ['remote']);
+    const none = !remotes.err && !remotes.out.trim();
+    return { ...out, state: none ? 'no-remote' : 'no-default', ...elsewhere };
+  }
+  const branch = shortRef(def);
+  const own = found[0];
+  if (!own) return { ...out, state: 'absent', branch, ...elsewhere };
+  const res = { ...out, state: 'in-default', branch, size: own.size, ...elsewhere };
+  if (own.size > REVIEW_READ_MAX) return res;
+  const blob = await git(top, ['cat-file', 'blob', `${def}:${REVIEW_FILE}`], { buffer: true });
+  if (blob.err) return res;
+  if (work) {
+    try { work.same = Buffer.compare(await readFile(join(top, REVIEW_FILE)), blob.out) === 0; } catch { /* unreadable: not told */ }
+  }
+  const names = [...new Set(reviewIncludes(blob.out.toString('utf8')))];
+  if (!names.length) return res;
+  const inc = await git(top, ['cat-file', '--batch-check'], { input: names.map((n) => `${def}:${n}\n`).join('') });
+  if (inc.err) return res;
+  const sizes = parseBatchCheck(inc.out, names.length).filter(Boolean).map((x) => x.size);
+  return { ...res, includes: { files: sizes.length, bytes: own.size + sizes.reduce((a, b) => a + b, 0) } };
+}
+
+/** REVIEW.md for the project in `dir`: its repository's, asked once per repository of a walk (`repos`: root → promise). */
+export async function reviewOf(dir, repos = new Map()) {
+  const r = await git(dir, ['rev-parse', '--show-toplevel']);
+  if (r.err) {
+    if (r.err.code === 'ENOENT') return { state: 'no-git' }; // no git program on this computer
+    return { state: /not a git repository/i.test(r.errOut) ? 'not-repo' : 'unknown' };
+  }
+  const top = r.out.trim();
+  if (!repos.has(top)) repos.set(top, reviewOfRepo(top));
+  const got = await repos.get(top);
+  const { top: root, ...rest } = got;
+  let here = resolve(dir);
+  try { here = await realpath(dir); } catch { /* as given */ }
+  return root === here ? rest : { ...rest, root: shown(root) }; // a project in a subfolder: whose REVIEW.md it is
+}
+
 export const WALK_AT_ONCE = 4;
-async function oneProject(p, seen) {
+async function oneProject(p, seen, repos) {
   const base = { slug: p.slug, name: p.name || p.slug, category: p.category || null };
   if (!p.path) return { ...base, folder: null };
   let isDir = false;
   try { isDir = (await stat(p.path)).isDirectory(); } catch { /* no folder here */ }
   if (!isDir) return { ...base, folder: shown(p.path), missing: true };
-  return { ...base, folder: shown(p.path), ...(await projectHealth(p.path, seen)) };
+  const [health, review] = await Promise.all([projectHealth(p.path, seen), reviewOf(p.path, repos)]);
+  return { ...base, folder: shown(p.path), ...health, review };
 }
 
 /** The whole answer of GET /api/health: the norms, the person's files and each project that is not archived. */
 export async function healthView(projects, onStep = () => {}) {
   const user = await everywhere();
+  const repos = new Map();
   const out = new Array(projects.length);
   let next = 0;
   let done = 0;
@@ -187,10 +299,10 @@ export async function healthView(projects, onStep = () => {}) {
   const worker = async () => {
     while (next < projects.length) {
       const i = next++;
-      out[i] = await oneProject(projects[i], user.seen);
+      out[i] = await oneProject(projects[i], user.seen, repos);
       onStep(++done, projects.length);
     }
   };
   await Promise.all(Array.from({ length: Math.min(WALK_AT_ONCE, projects.length) }, worker));
-  return { norms: NORMS, everywhere: { files: user.files, chars: user.chars, lines: user.lines }, projects: out };
+  return { norms: NORMS, review_limits: REVIEW_LIMITS, everywhere: { files: user.files, chars: user.chars, lines: user.lines }, projects: out };
 }

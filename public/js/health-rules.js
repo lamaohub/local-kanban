@@ -155,3 +155,53 @@ export function loadWords(v, { tr, fmtNum }) {
 const START_PARTS = [['instructions', 'instructions'], ['skills', 'list of skills'], ['mcp', 'MCP servers'], ['tools', 'built-in tools'],
   ['system', 'system text'], ['kanban', 'kanban skill']];
 export const startParts = (parts, { tr }) => START_PARTS.filter(([key]) => Number.isFinite(parts?.[key]) && parts[key] > 0).map(([key, label]) => ({ key, label: tr(label), chars: parts[key] }));
+
+export function reviewWords(r, limits, { tr, fmtNum, plural }) {
+  if (!r) return null;
+  const bytes = (n) => `${fmtNum(n, 0)} ${plural(n, 'byte', 'bytes')}`;
+  const branch = r.branch || 'origin/HEAD';
+  const reads = tr('code review reads it from the default branch, not from the working copy');
+  const warn = [];
+  let tag = '';
+  const branches = () => `${r.others.join(', ')}${r.others_n > r.others.length ? ` (+${r.others_n - r.others.length})` : ''}`;
+  if (r.state === 'in-default') {
+    let state = `${tr('in {branch}').replace('{branch}', branch)} · ${bytes(r.size)}`;
+    if (r.includes) state += ` · ${tr('with the files it includes')}: ${r.includes.files} ${plural(r.includes.files, 'file', 'files')}, ${bytes(r.includes.bytes)}`;
+    if (r.work && r.work.same === false) {
+      warn.push(tr('the working copy differs from {branch} — code review reads the one in {branch}').replaceAll('{branch}', branch));
+      tag = tr('REVIEW.md differs from {branch}').replace('{branch}', branch);
+    }
+    const total = r.includes ? r.includes.bytes : r.size;
+    if (limits && r.includes && r.includes.files > limits.files) {
+      warn.push(tr('more than {n} included files — code review takes at most {n}').replaceAll('{n}', fmtNum(limits.files, 0)));
+      tag = tr('REVIEW.md past its limits');
+    }
+    if (limits && total >= limits.bytes) {
+      warn.push(tr('{n} bytes or more with the files it includes — a file that reaches the limit is skipped whole').replace('{n}', fmtNum(limits.bytes, 0)));
+      tag = tr('REVIEW.md past its limits');
+    }
+    return { tag, state, detail: reads, warn };
+  }
+  if (r.state === 'absent' || r.state === 'no-default' || r.state === 'no-remote') {
+    const state = r.state === 'absent' ? tr('not in {branch}').replace('{branch}', branch)
+      : r.state === 'no-default' ? tr('no origin/HEAD — the default branch is not known here')
+        : tr('the repository has no remote — no default branch');
+    const detail = r.state === 'no-default' ? `${reads}; ${tr('git remote set-head origin --auto sets it')}` : reads;
+    if (r.state !== 'absent') {
+      // no default branch to read from: whatever copy there is, code review may not find it
+      if (r.work || r.others_n) {
+        warn.push(tr('REVIEW.md is here, but the default branch is not known — code review may not find it'));
+        tag = tr('REVIEW.md: no default branch');
+      }
+      return { tag, state, detail, warn };
+    }
+    if (r.work) warn.push(tr('REVIEW.md is only in the working copy — code review will not see it'));
+    if (r.others_n) warn.push(`${tr('REVIEW.md is only in other branches — code review will not see it')}: ${branches()}`);
+    if (r.work && !r.others_n) tag = tr('REVIEW.md only in the working copy');
+    else if (r.others_n) tag = tr('REVIEW.md not in the default branch');
+    return { tag, state, detail, warn };
+  }
+  const state = { 'not-repo': tr('the folder is not in a git repository'), 'no-git': tr('git is not found on this computer') }[r.state]
+    || tr('could not ask git');
+  return { tag: '', state, detail: '', warn }; // outside git there is no default branch to speak of
+}
