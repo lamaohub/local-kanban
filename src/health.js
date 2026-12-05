@@ -181,8 +181,15 @@ const LINK_MODE = '120000';
 const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_LITERAL_PATHSPECS: '1', LC_ALL: 'C' };
 function git(dir, args, { input = '', buffer = false } = {}) {
   return new Promise((done) => {
-    const child = execFile(bin('git'), ['-C', dir, ...args], { timeout: GIT_MS, maxBuffer: 8 * 1024 * 1024, env: gitEnv, encoding: buffer ? 'buffer' : 'utf8' },
-      (err, out, errOut) => done(err ? { err, out, errOut: String(errOut || '') } : { out }));
+    let child;
+    try {
+      child = execFile(bin('git'), ['-C', dir, ...args], { timeout: GIT_MS, maxBuffer: 8 * 1024 * 1024, env: gitEnv, encoding: buffer ? 'buffer' : 'utf8' },
+        (err, out, errOut) => done(err ? { err, out, errOut: String(errOut || '') } : { out }));
+    } catch (err) {
+      // spawn can throw at once (E2BIG: a REVIEW.md of 100,000 include lines) — a git that did not answer, not a dead «Health»
+      done({ err, out: '', errOut: '' });
+      return;
+    }
     child.stdin?.on('error', () => { /* git left before reading it */ });
     child.stdin?.end(input);
   });
@@ -232,6 +239,9 @@ export function linkTarget(from, text) {
   return to === '.' || to === '..' || to.startsWith('../') ? null : to;
 }
 
+/** The folders of a skill include line `.claude/skills/<folder>/SKILL.md`: any of them may be a symbolic link. Pure. */
+export const skillDirs = (name) => { const p = name.split('/'); return p.slice(0, -1).map((_, i) => p.slice(0, i + 1).join('/')); };
+
 /** What code review takes of the include lines `names` (in order), by the docs: `entries` — path → {mode, size} on the
     default branch, `own` — the bytes of REVIEW.md. {files, bytes, skipped: [{name, why}]}, `why` one of count, bytes,
     skill-size, missing (a skill path with no file), link. Pure. */
@@ -248,8 +258,9 @@ export function includePlan(names, entries, own, limits = REVIEW_LIMITS) {
     }
     const e = entries.get(name);
     if (!e) {
-      if (skill) skipped.push({ name, why: 'missing' }); // a root name with no file stays plain text, unreported
-      continue;
+      // a folder of the skill path that is a link hides the file from git: «a folder in its path is a symbolic link»
+      if (skill) skipped.push({ name, why: skillDirs(name).some((d) => entries.get(d)?.mode === LINK_MODE) ? 'link' : 'missing' });
+      continue; // a root name with no file stays plain text, unreported
     }
     if (e.mode === LINK_MODE) { skipped.push({ name, why: 'link' }); continue; }
     if (skill && e.size > limits.skill_bytes) { skipped.push({ name, why: 'skill-size' }); continue; }
@@ -330,7 +341,7 @@ async function reviewOfRepo(top) {
   }
   const lines = reviewIncludes(blob.out.toString('utf8'));
   if (!lines.length) return res;
-  const inc = await git(top, ['ls-tree', '-l', '-z', def, '--', ...new Set(lines)]);
+  const inc = await git(top, ['ls-tree', '-l', '-z', def, '--', ...new Set(lines.flatMap((n) => (n.includes('/') ? [...skillDirs(n), n] : [n])))]);
   if (inc.err) return res;
   return { ...res, includes: includePlan(lines, parseLsTree(inc.out), at.size) };
 }

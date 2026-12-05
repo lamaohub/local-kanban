@@ -229,7 +229,7 @@ function card({ open = 'VV-1' } = {}) {
     renderDrawerLinks: (l) => { calls.links.push(l); },
     renderComments: async () => { calls.comments++; },
     renderChecklist: () => {},
-    paintChecklistItem: () => {}, showSaveNote: (t) => { if (t) calls.notes = [...(calls.notes || []), t]; },
+    paintChecklistItem: () => {}, showSaveNote: (t, e) => { if (t) { calls.notes = [...(calls.notes || []), t]; calls.retry = box.canRetry(e); } },
     editRefusedText: (e) => refusalLine('The change is not saved', e, tr), canRetry: (e) => Boolean(e?.offline) || e?.status >= 500,
     noteUnsaved: () => { calls.queued = (calls.queued || 0) + 1; }, dropUnsaved: () => {},
     closeReturnPop: () => { calls.popClosed++; },
@@ -469,6 +469,7 @@ test('an edit the server fails (5xx) is said in the card, waits behind «not sav
   const c = openCard({ server: 500 });
   await c.typed('found edit more words'); // an unhandled refusal rejects here
   assert.equal(c.note(), 'ru:The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.');
+  assert.equal(c.box.$('d-save-retry').classList.contains('hidden'), false, 'the note advises «Send again» and has no such button');
   assert.ok(c.calls.queued.has('task:VV-1'), 'the failed edit is not behind the «not saved» badge');
   assert.equal(c.box.$('d-title').value, 'found edit more words', 'the typed text left the field');
   c.box.server = 'up';
@@ -489,7 +490,7 @@ test('an edit the server refuses (4xx) is said with its reason, is not queued, a
   assert.equal(c.note(), null, 'the note of the refusal stays over a saved edit');
 });
 
-test('an edit of a task deleted outside closes the card and its ghost; without a connection it waits quietly as before', async () => {
+test('an edit of a task deleted outside closes the card and its ghost; without a connection it waits and the card says so', async () => {
   let c = openCard({ server: 'gone' });
   await c.typed('x');
   assert.deepEqual(c.calls.alerts, ['ru:This task no longer exists — it was deleted.']);
@@ -499,6 +500,12 @@ test('an edit of a task deleted outside closes the card and its ghost; without a
   c = openCard({ server: 'down' });
   await c.typed('x');
   assert.ok(c.calls.queued.has('task:VV-1'));
+  assert.equal(c.note(), 'ru:The change is not saved yet: there is no connection to the board. It is sent by itself once the connection is back, or click “Send again”.', 'an edit without a connection says nothing in the card, or not that it goes by itself');
+  assert.equal(c.box.$('d-save-retry').classList.contains('hidden'), false);
+  c.box.server = 'up';
+  await c.box.$('d-save-retry').onclick();
+  await settle();
+  assert.equal(c.note(), null, 'the note stays once the edit got there');
   assert.equal(c.note(), null, 'no connection is said by the badge, not by the card');
   assert.deepEqual(c.calls.alerts, []);
 });
@@ -664,6 +671,7 @@ test('CK-829: an edit of the checklist the server did not take waits to be sent 
       await settle();
       assert.equal(c.calls.queued, 1, `${name}: a change lost to ${failure.message} is not queued to be sent again`);
       assert.equal((c.calls.notes || []).length, 1, `${name}: the card says nothing about ${failure.message}`);
+      assert.equal(c.calls.retry, true, `${name}: the note of ${failure.message} has no «Send again»`);
       assert.deepEqual(c.calls.alerts, []);
     }
   }

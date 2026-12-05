@@ -120,6 +120,15 @@ test('the user PATH is the board\'s without what a Claude session or a board put
   // a Claude Code with a config folder of its own puts its plugins there
   assert.equal(userPath(`/usr/bin:${join(root, 'cfg', 'plugins', 'p', 'bin')}`, { HOME: home, CLAUDE_CONFIG_DIR: join(root, 'cfg') }), '/usr/bin');
   assert.equal(userEnv({ HOME: home }).PATH, undefined);
+  // a `kb` beside the package.json of another package stay; a folder of the plugins written with `//` or `..` goes
+  assert.equal(userPath('/usr/bin:/usr/bin/://usr//bin:/opt/homebrew/bin/:/opt/homebrew/bin', { HOME: home }), '/usr/bin:/opt/homebrew/bin/');
+  const fork = join(root, 'fork');
+  mkdirSync(join(fork, 'bin'), { recursive: true });
+  writeFileSync(join(fork, 'bin', 'kb'), '');
+  writeFileSync(join(fork, 'package.json'), JSON.stringify({ name: '@me/local-kanban' }));
+  const keep = [join(home, '.claude', 'plugins2', 'bin'), `${desktop} Helper/bin`, 'bin', join(fork, 'bin')];
+  const gone = [`${home}//.claude/plugins/p/bin`, join(home, 'x') + '/../.claude/plugins/q/bin'];
+  assert.deepEqual(userPath([...gone, ...keep].join(':'), { HOME: home }).split(':'), keep);
 });
 
 test('▶ in Terminal opens the window with the person\'s environment, not the board\'s', async () => {

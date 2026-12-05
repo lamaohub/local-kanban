@@ -1875,6 +1875,7 @@ const I18N_RU = {
   'The task is not created yet: there is no connection to the board. It is created by itself once the connection is back.': 'Задача ещё не создана: нет связи с доской. Она создастся сама, когда связь вернётся.',
   'The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.': 'Задача ещё не создана: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «Повторить».',
   'The change is not saved': 'Правка не сохранена',
+  'The change is not saved yet: there is no connection to the board. It is sent by itself once the connection is back, or click “Send again”.': 'Правка ещё не сохранена: нет связи с доской. Она уйдёт сама, когда связь вернётся, — или нажми «Повторить».',
   'The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.': 'Правка ещё не сохранена: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «Повторить».',
   'Could not read the file': 'Не удалось прочитать файл',
   'Could not add the folder': 'Не удалось добавить папку',

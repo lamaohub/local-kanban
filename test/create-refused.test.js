@@ -98,6 +98,7 @@ test('a creation the server fails is said in the form, and the next letters do n
     await typeTitle(f, TITLE);
     assert.equal(f.calls.posts.length, 1, `${server}: ${f.calls.posts.length} requests for ${TITLE.length} letters`);
     assert.equal(f.note(), said, `${server}: the form does not say why the task is not there`);
+    assert.equal(!f.els['d-save-retry'].classList.contains('hidden'), queued, `${server}: «Send again» in the note does not follow what waits to be sent`);
     assert.equal(f.calls.queued.length > 0, queued, `${server}: ${queued ? 'a creation the server may get over is not queued' : 'a refusal waits in the queue forever'}`);
     assert.equal([...f.timers.values()].length, 1, 'the next try does not wait for a pause in typing');
     assert.equal([...f.timers.values()][0].ms, 450);

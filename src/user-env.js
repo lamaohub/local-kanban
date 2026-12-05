@@ -50,8 +50,10 @@ export function userPath(path, env = process.env) {
   const seen = new Set();
   const out = [];
   for (const dir of path.split(delimiter)) {
-    if (seen.has(dir)) continue;
-    seen.add(dir);
+    // `/usr/bin/` and `//usr//bin` are `/usr/bin` again: the same folder, the first spelling kept
+    const key = isAbsolute(dir) ? normalize(dir).replace(/(.)\/+$/, '$1') : dir;
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (isAbsolute(dir) && (inside.some((d) => `${normalize(dir)}${sep}`.startsWith(d)) || boardBin(dir))) continue;
     out.push(dir);
   }

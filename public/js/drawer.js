@@ -2751,6 +2751,7 @@ async function resendTaskEdit(key) {
 }
 const unsentCreates = new Map();
 function editRefusedText(e) {
+  if (e?.offline) return tr('The change is not saved yet: there is no connection to the board. It is sent by itself once the connection is back, or click “Send again”.');
   if (e?.status >= 500) return tr('The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.');
   return refusalLine('The change is not saved', e, tr);
 }
@@ -2843,7 +2844,8 @@ async function doAutosaveOnce() {
       const restQueued = back.length > 0 && Object.keys(rest).length > 0;
       if ((canRetry(e) || restQueued) && 'description' in body && !queuedBase.has(key)) queuedBase.set(key, body.description_base);
       if (canRetry(e)) queueTaskEdit(key, patch);
-      // says it); the card moved on to another task while the request went: a refusal is said with the task's key
+      // the request went: a refusal is said with the task's key. No connection: the «not saved» badge says it, but on a
+      if (e?.offline && key === state.drawerKey && !refusedTyped.has(key)) showSaveNote(editRefusedText(e), e);
       if (!e?.offline && !r.gone) {
         refusedTyped.keep(key, back, patch);
         if (key === state.drawerKey) takeBackRefused(back, e);

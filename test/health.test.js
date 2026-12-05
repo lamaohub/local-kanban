@@ -305,13 +305,13 @@ test('REVIEW.md: a link read through to its target, line ends of the checkout, i
   // a.md once (8 slots: a, s, s, f1..f5), f6 past the eight
   assert.deepEqual(r.includes, {
     files: 8, bytes: own + 10 + 20 + 20 + 50,
-    skipped: [{ name: skill('big'), why: 'skill-size' }, { name: skill('gone'), why: 'missing' }, { name: skill('linked'), why: 'missing' }, { name: 'ln.md', why: 'link' }, { name: 'f6.md', why: 'count' }],
+    skipped: [{ name: skill('big'), why: 'skill-size' }, { name: skill('gone'), why: 'missing' }, { name: skill('linked'), why: 'link' }, { name: 'ln.md', why: 'link' }, { name: 'f6.md', why: 'count' }],
   });
   const w = words(r);
   assert.equal(w.tag, 'REVIEW.md past its limits');
   assert.equal(w.warn.length, 4, w.warn.join(' | '));
   assert.ok(w.warn.some((x) => /over 30000 bytes is skipped: \.claude\/skills\/big\/SKILL\.md$/.test(x)));
-  assert.ok(w.warn.some((x) => /symbolic link.*: ln\.md$/.test(x)));
+  assert.ok(w.warn.some((x) => /symbolic link.*\.claude\/skills\/linked\/SKILL\.md.*ln\.md$/.test(x)), 'a folder of the skill path that is a link is a link, not a missing file');
   assert.ok(w.warn.some((x) => /takes at most 8: f6\.md$/.test(x)));
 
   // 4: include lines that name no file: no «0 files, N bytes»
@@ -320,6 +320,36 @@ test('REVIEW.md: a link read through to its target, line ends of the checkout, i
   assert.deepEqual(r.includes, { files: 0, bytes: r.size, skipped: [] });
   assert.doesNotMatch(words(r).state, /files it includes|0 files/);
   assert.equal(words(r).tag, '');
+
+  // exactly 30,000 bytes is taken; include names are file names, not pathspec magic or options; `@.` and `@..` are text
+  const chain = repo('chain', (d) => {
+    mkdirSync(join(d, 'docs'));
+    writeFileSync(join(d, 'real.md'), 'chain end\n');
+    symlinkSync('../real.md', join(d, 'docs', 'l2.md'));
+    symlinkSync('docs/l2.md', join(d, 'l1.md'));
+    symlinkSync('l1.md', join(d, 'REVIEW.md'));
+  });
+  r = await reviewOf(chain, new Map());
+  assert.equal(r.size, 10, 'the size at the end of the chain');
+  assert.equal(r.link, 'l1.md', 'the link as the repository keeps it: its first hop');
+  writeFileSync(join(crlf, 'REVIEW.md'), 'o\rne\ntwo\n');
+  assert.equal((await reviewOf(crlf, new Map())).work.same, false, 'a lone CR is a change of the text');
+  const odd = repo('odd', (d) => {
+    writeFileSync(join(d, 'REVIEW.md'), `R\n@-d.md\n@:(top)t.md\n@*.md\n@.\n@..\n@${skill('edge')}\n`);
+    for (const n of ['-d.md', ':(top)t.md', '*.md', 'other.md']) writeFileSync(join(d, n), 'z'.repeat(5));
+    mkdirSync(join(d, '.claude', 'skills', 'edge'), { recursive: true });
+    writeFileSync(join(d, skill('edge')), 'e'.repeat(30000));
+  });
+  r = await reviewOf(odd, new Map());
+  assert.deepEqual(r.includes, { files: 4, bytes: r.size + 15 + 30000, skipped: [] }, 'three names taken literally (not other.md by *.md), the skill at its limit');
+
+  // a REVIEW.md whose include lines pass what one command line may carry (E2BIG on a Mac) leaves «Health» alive
+  const huge = repo('huge', (d) => {
+    const lines = Array.from({ length: 5100 }, (_, i) => `@${String(i).padStart(6, '0')}${'n'.repeat(194)}.md`);
+    writeFileSync(join(d, 'REVIEW.md'), `${lines.join('\n')}\n`);
+  });
+  r = await reviewOf(huge, new Map());
+  assert.equal(r.state, 'in-default', 'a git that could not start is «no includes told», not a thrown error');
 
   // the rules apart: the byte limit skips a file whole and goes on, a link leaving the repository has no target
   const ents = parseLsTree('100644 blob aaa     100\tbig.md\x00100644 blob bbb      10\tsmall.md\x00120000 blob ccc       4\tl.md\x00160000 commit ddd       -\tsub\x00');

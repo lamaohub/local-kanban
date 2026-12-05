@@ -8,6 +8,14 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.31]
+
+### Fixed
+
+- «Health» no longer fails as a whole on a REVIEW.md with a hundred thousand include lines: git could not even start with so many names (E2BIG), and the error took down the list of every project. A skill path whose folder is a symbolic link now reads as a link (commit a copy), as the Code Review docs say, not as a missing file.
+- A Terminal window counts `/usr/bin/` and `//usr//bin` as the `/usr/bin` already on its PATH.
+- On a phone, an edit of an open card that did not go for lack of a connection now says so in the card, with «Send again»: the «not saved» badge that said it lies under the open card.
+
 ## [2.0.0-beta.30]
 
 ### Fixed

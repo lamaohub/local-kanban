@@ -495,6 +495,9 @@ test('straight through is refused while open tasks of the epic have code in copi
   for (const [title, batch] of [['a', 'One'], ['b', 'Two']]) k.push((await kb(['add', 'demo', title, '-s', 'todo', '--epic', R, '--batch', batch])).stdout.split(' ')[0]);
   const a = await card(k[0]);
   db.prepare('INSERT INTO task_worktrees (task_id, path, branch) VALUES (?, ?, ?)').run(a.id, tmp, `claude/${k[0]}`);
+  k.push((await kb(['add', 'demo', 'c', '-s', 'todo', '--epic', R, '--batch', 'Two'])).stdout.split(' ')[0]);
+  db.prepare('INSERT INTO task_worktrees (task_id, path, branch) VALUES (?, ?, ?)').run((await card(k[1])).id, tmp, `claude/${R}`);
+  db.prepare('INSERT INTO task_worktrees (task_id, path, branch) VALUES (?, ?, ?)').run((await card(k[2])).id, `${tmp}/no-such-copy`, `claude/${k[2]}`);
   await status(k[0], 'doing'); await status(k[0], 'review');
   let r = await req('PATCH', `/api/tasks/${R}/epic`, { through: true });
   assert.deepEqual([r.statusCode, r.json().reason, r.json().keys], [409, 'own-copies', [k[0]]]);
@@ -507,6 +510,9 @@ test('straight through is refused while open tasks of the epic have code in copi
   r = await req('PATCH', `/api/tasks/${R}/epic`, { through: true });
   assert.equal(r.statusCode, 200);
   assert.equal(r.json().through, true);
+  // already straight through: sent again, nothing to refuse even with a task's own copy there now
+  db.prepare('UPDATE task_worktrees SET path = ? WHERE task_id = ?').run(tmp, (await card(k[2])).id);
+  assert.equal((await req('PATCH', `/api/tasks/${R}/epic`, { through: true })).statusCode, 200, 'an epic already straight through was refused');
 });
 
 test('the words of a batch on the page: progress, the epic\'s badge, the run — every one in the dictionary', async () => {
@@ -521,6 +527,10 @@ test('the words of a batch on the page: progress, the epic\'s badge, the run —
   for (const r of [{ state: 'starting', keys: ['A'] }, { state: 'running', keys: ['A', 'B'] }, { state: 'running', hold: 'limit-high' }, { state: 'accepting' }, { state: 'accepting', by_hand: true, keys: ['A'] }, { state: 'accepting', hold: 'automations-off' }, { state: 'done' }, { state: 'passed' }, { state: 'stopped' }, { state: 'failed', error: 'x' }]) {
     assert.ok(runWords(r, tr).includes('['), JSON.stringify(r));
   }
+  const plain = runWords({ state: 'accepting' }, tr);
+  assert.match(runWords({ state: 'accepting', by_hand: true, keys: ['Z-9'] }, tr), /Z-9/, 'a batch by hand does not name what waits for the person');
+  assert.notEqual(runWords({ state: 'accepting', by_hand: true, keys: ['Z-9'] }, tr).replace('Z-9', ''), plain);
+  assert.notEqual(runWords({ state: 'running', hold: 'automations-off' }, tr), runWords({ state: 'running' }, tr), 'Automations off is not said on the batch');
   const { readFileSync } = await import('node:fs');
   const core = readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8');
   for (const s of new Set(said)) assert.ok(core.includes(`'${s}':`) || core.includes(`${s}:`), `no Russian for «${s}»`);
