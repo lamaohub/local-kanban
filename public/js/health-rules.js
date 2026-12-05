@@ -165,19 +165,38 @@ export function reviewWords(r, limits, { tr, fmtNum, plural }) {
   let tag = '';
   const branches = () => `${r.others.join(', ')}${r.others_n > r.others.length ? ` (+${r.others_n - r.others.length})` : ''}`;
   if (r.state === 'in-default') {
-    let state = `${tr('in {branch}').replace('{branch}', branch)} · ${bytes(r.size)}`;
-    if (r.includes) state += ` · ${tr('with the files it includes')}: ${r.includes.files} ${plural(r.includes.files, 'file', 'files')}, ${bytes(r.includes.bytes)}`;
+    let state = tr('in {branch}').replace('{branch}', branch);
+    if (r.link !== undefined) state += ` · ${tr('a link to {path}').replace('{path}', r.link)}`;
+    if (Number.isFinite(r.size)) state += ` · ${bytes(r.size)}`;
+    else {
+      // the link leads to no file of the branch: there is nothing to read
+      warn.push(tr('REVIEW.md is a link to a file that is not in {branch} — code review gets no instructions from it').replace('{branch}', branch));
+      return { tag: tr('REVIEW.md: a broken link'), state, detail: reads, warn };
+    }
+    if (r.includes?.files) state += ` · ${tr('with the files it includes')}: ${r.includes.files} ${plural(r.includes.files, 'file', 'files')}, ${bytes(r.includes.bytes)}`;
     if (r.work && r.work.same === false) {
       warn.push(tr('the working copy differs from {branch} — code review reads the one in {branch}').replaceAll('{branch}', branch));
       tag = tr('REVIEW.md differs from {branch}').replace('{branch}', branch);
     }
-    const total = r.includes ? r.includes.bytes : r.size;
-    if (limits && r.includes && r.includes.files > limits.files) {
-      warn.push(tr('more than {n} included files — code review takes at most {n}').replaceAll('{n}', fmtNum(limits.files, 0)));
+    const skipped = r.includes?.skipped || [];
+    const named = (why) => [...new Set(skipped.filter((s) => s.why === why).map((s) => s.name))].join(', ');
+    for (const [why, words, n] of [
+      ['missing', 'no such skill file in {branch} — the line is skipped', null],
+      ['link', 'a symbolic link is not included — commit a copy of the file', null],
+      ['skill-size', 'a skill file over {n} bytes is skipped', limits?.skill_bytes],
+    ]) {
+      const names = named(why);
+      if (!names) continue;
+      warn.push(`${tr(words).replace('{branch}', branch).replace('{n}', fmtNum(n ?? 0, 0))}: ${names}`);
+      tag = tr('REVIEW.md: include lines skipped');
+    }
+    if (limits && named('count')) {
+      warn.push(`${tr('more than {n} included files — code review takes at most {n}').replaceAll('{n}', fmtNum(limits.files, 0))}: ${named('count')}`);
       tag = tr('REVIEW.md past its limits');
     }
-    if (limits && total >= limits.bytes) {
-      warn.push(tr('{n} bytes or more with the files it includes — a file that reaches the limit is skipped whole').replace('{n}', fmtNum(limits.bytes, 0)));
+    if (limits && (named('bytes') || r.size >= limits.bytes)) {
+      const words = tr('{n} bytes or more with the files it includes — a file that reaches the limit is skipped whole').replace('{n}', fmtNum(limits.bytes, 0));
+      warn.push(named('bytes') ? `${words}: ${named('bytes')}` : words);
       tag = tr('REVIEW.md past its limits');
     }
     return { tag, state, detail: reads, warn };

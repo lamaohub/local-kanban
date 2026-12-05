@@ -150,7 +150,7 @@ test('CK-1097: REVIEW.md of the default branch, its size and includes; only in t
   assert.equal(r.state, 'in-default');
   assert.equal(r.branch, 'origin/main');
   assert.equal(r.size, Buffer.byteLength(review));
-  assert.deepEqual(r.includes, { files: 2, bytes: Buffer.byteLength(review) + 100 + 50 }, 'rules-a.md and the skill; not a subfolder, a missing file or a fenced line');
+  assert.deepEqual(r.includes, { files: 2, bytes: Buffer.byteLength(review) + 100 + 50, skipped: [] }, 'rules-a.md and the skill; not a subfolder, a missing file or a fenced line');
   assert.deepEqual(r.work, { size: Buffer.byteLength(review), same: true });
   assert.equal(r.root, undefined, 'the project is the root of its repository');
   writeFileSync(join(one, 'REVIEW.md'), `${review}more\n`);
@@ -185,7 +185,7 @@ test('CK-1097: REVIEW.md of the default branch, its size and includes; only in t
   // the answer of GET /api/health carries it per project and the limits of the docs
   const v = await healthView([{ slug: 'one', name: 'One', path: one }, { slug: 'away', name: 'Away', path: null }]);
   assert.deepEqual(v.review_limits, REVIEW_LIMITS);
-  assert.deepEqual(REVIEW_LIMITS, { files: 8, bytes: 150000 });
+  assert.deepEqual(REVIEW_LIMITS, { files: 8, bytes: 150000, skill_bytes: 30000 });
   assert.equal(v.projects[0].review.state, 'in-default');
   assert.equal(v.projects[1].review, undefined, 'no folder — nothing asked');
 });
@@ -203,7 +203,7 @@ test('CK-1097: the words of the REVIEW.md line — a warning only when code revi
   assert.deepEqual(fine.warn, []);
   assert.match(fine.state, /1200 bytes/);
   assert.match(w({ state: 'in-default', branch: 'origin/main', size: 10, work: { size: 11, same: false } }).tag, /differs/);
-  const big = w({ state: 'in-default', branch: 'origin/main', size: 100, includes: { files: 9, bytes: 150000 } });
+  const big = w({ state: 'in-default', branch: 'origin/main', size: 100, includes: { files: 8, bytes: 149000, skipped: [{ name: 'a.md', why: 'count' }, { name: 'b.md', why: 'bytes' }] } });
   assert.equal(big.warn.length, 2, 'more than eight files and the byte limit reached');
   assert.equal(w({ state: 'in-default', branch: 'origin/main', size: 149999 }).warn.length, 0);
   assert.equal(w({ state: 'in-default', branch: 'origin/main', size: 150000 }).warn.length, 1, 'a file that reaches the limit is skipped');
@@ -226,4 +226,105 @@ test('CK-1097: the words of the REVIEW.md line — a warning only when code revi
   for (const state of ['not-repo', 'no-git', 'unknown']) assert.equal(w({ state }).tag, '');
   assert.equal(reviewWords(undefined, null, { tr, fmtNum: String, plural: (n, a) => a }), null);
   for (const k of keys) assert.ok(dict.includes(`'${k}':`), `no Russian for «${k}»`);
+});
+
+// with eol=crlf «differs» by its line ends; the include lines against «Include a skill file» of the docs — a repeated
+// skill line counts again toward the eight, a repeated root file does not, a SKILL.md over 30,000 bytes or under a link
+// is skipped, a skill path with no file is skipped and counted, a root name with no file is plain text; and «0 files,
+// 28 bytes» when no include line names a file. Real git, a clone with origin/HEAD.
+test('REVIEW.md: a link read through to its target, line ends of the checkout, include lines by the docs of a skill file', async () => {
+  const { reviewOf, includePlan, parseLsTree, linkTarget, REVIEW_LIMITS } = await import('../src/health.js');
+  const { reviewWords } = await import('../public/js/health-rules.js');
+  const { symlinkSync } = await import('node:fs');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const g = (dir, ...args) => execFileSync(fullPath('git'), ['-C', dir, ...args], { env, encoding: 'utf8' });
+  const base = join(root, 'git-1106');
+  mkdirSync(base, { recursive: true });
+  const repo = (name, make) => {
+    const seed = join(base, `${name}-seed`);
+    g(base, 'init', '-q', '-b', 'main', seed);
+    make(seed);
+    g(seed, 'add', '-A'); g(seed, 'commit', '-q', '-m', name);
+    g(base, 'clone', '-q', seed, join(base, name));
+    return join(base, name);
+  };
+  const words = (r) => reviewWords(r, REVIEW_LIMITS, { tr: (x) => x, fmtNum: (n) => String(n), plural: (n, one, many) => (n === 1 ? one : many) });
+
+  // 1: REVIEW.md -> docs/review.md (5000 bytes): the size is the target's, the working copy is the same
+  const linked = repo('linked', (d) => {
+    mkdirSync(join(d, 'docs'));
+    writeFileSync(join(d, 'docs', 'review.md'), `${'r'.repeat(4990)}\n@rules.md\n`);
+    writeFileSync(join(d, 'rules.md'), 'x'.repeat(40));
+    symlinkSync('docs/review.md', join(d, 'REVIEW.md'));
+  });
+  let r = await reviewOf(linked, new Map());
+  assert.equal(r.state, 'in-default');
+  assert.equal(r.size, 5001, 'the size of the target, not of the link text');
+  assert.equal(r.link, 'docs/review.md');
+  assert.equal(r.work.same, true, 'the same link in the working copy is no difference');
+  assert.deepEqual(r.includes, { files: 1, bytes: 5041, skipped: [] }, 'the includes of the target');
+  assert.deepEqual(words(r).warn, []);
+  assert.match(words(r).state, /a link to docs\/review\.md · 5001 bytes/);
+  writeFileSync(join(linked, 'docs', 'review.md'), 'changed');
+  assert.equal((await reviewOf(linked, new Map())).work.same, false, 'a changed target is a difference');
+  // a link out of the repository: nothing to read on the branch
+  const away = repo('away', (d) => { symlinkSync('../outside.md', join(d, 'REVIEW.md')); });
+  r = await reviewOf(away, new Map());
+  assert.equal(r.state, 'in-default');
+  assert.equal(r.size, undefined);
+  assert.match(words(r).tag, /broken link/);
+
+  // 2: * text eol=crlf — the checkout has CRLF, the blob LF: the same text
+  const crlf = repo('crlf', (d) => {
+    writeFileSync(join(d, '.gitattributes'), '* text eol=crlf\n');
+    writeFileSync(join(d, 'REVIEW.md'), 'one\ntwo\n');
+  });
+  r = await reviewOf(crlf, new Map());
+  assert.equal(r.size, 8);
+  assert.equal(r.work.size, 10, 'the checkout has CRLF');
+  assert.equal(r.work.same, true, 'only the line ends differ');
+  writeFileSync(join(crlf, 'REVIEW.md'), 'one\r\nthree\r\n');
+  assert.equal((await reviewOf(crlf, new Map())).work.same, false);
+
+  // 3: the include lines by the docs
+  const skill = (n) => `.claude/skills/${n}/SKILL.md`;
+  const inc = repo('inc', (d) => {
+    const lines = ['@a.md', '@a.md', `@${skill('s')}`, `@${skill('s')}`, `@${skill('big')}`, `@${skill('gone')}`, `@${skill('linked')}`, '@ln.md', '@nope.md',
+      ...[1, 2, 3, 4, 5, 6].map((i) => `@f${i}.md`)];
+    writeFileSync(join(d, 'REVIEW.md'), `R\n${lines.join('\n')}\n`);
+    writeFileSync(join(d, 'a.md'), 'a'.repeat(10));
+    for (let i = 1; i <= 6; i++) writeFileSync(join(d, `f${i}.md`), 'f'.repeat(10));
+    for (const [n, size] of [['s', 20], ['big', 30001]]) { mkdirSync(join(d, '.claude', 'skills', n), { recursive: true }); writeFileSync(join(d, skill(n)), 's'.repeat(size)); }
+    mkdirSync(join(d, 'real'));
+    writeFileSync(join(d, 'real', 'SKILL.md'), 'k');
+    symlinkSync('../../real', join(d, '.claude', 'skills', 'linked'));
+    symlinkSync('a.md', join(d, 'ln.md'));
+  });
+  r = await reviewOf(inc, new Map());
+  const own = r.size;
+  // a.md once (8 slots: a, s, s, f1..f5), f6 past the eight
+  assert.deepEqual(r.includes, {
+    files: 8, bytes: own + 10 + 20 + 20 + 50,
+    skipped: [{ name: skill('big'), why: 'skill-size' }, { name: skill('gone'), why: 'missing' }, { name: skill('linked'), why: 'missing' }, { name: 'ln.md', why: 'link' }, { name: 'f6.md', why: 'count' }],
+  });
+  const w = words(r);
+  assert.equal(w.tag, 'REVIEW.md past its limits');
+  assert.equal(w.warn.length, 4, w.warn.join(' | '));
+  assert.ok(w.warn.some((x) => /over 30000 bytes is skipped: \.claude\/skills\/big\/SKILL\.md$/.test(x)));
+  assert.ok(w.warn.some((x) => /symbolic link.*: ln\.md$/.test(x)));
+  assert.ok(w.warn.some((x) => /takes at most 8: f6\.md$/.test(x)));
+
+  // 4: include lines that name no file: no «0 files, N bytes»
+  const none = repo('none', (d) => { writeFileSync(join(d, 'REVIEW.md'), 'Rules of review here\n@nope.md\n@gone.md\n'); });
+  r = await reviewOf(none, new Map());
+  assert.deepEqual(r.includes, { files: 0, bytes: r.size, skipped: [] });
+  assert.doesNotMatch(words(r).state, /files it includes|0 files/);
+  assert.equal(words(r).tag, '');
+
+  // the rules apart: the byte limit skips a file whole and goes on, a link leaving the repository has no target
+  const ents = parseLsTree('100644 blob aaa     100\tbig.md\x00100644 blob bbb      10\tsmall.md\x00120000 blob ccc       4\tl.md\x00160000 commit ddd       -\tsub\x00');
+  assert.deepEqual([...ents.keys()], ['big.md', 'small.md', 'l.md']);
+  assert.deepEqual(includePlan(['big.md', 'small.md'], ents, 50, { files: 8, bytes: 150, skill_bytes: 30 }), { files: 1, bytes: 60, skipped: [{ name: 'big.md', why: 'bytes' }] });
+  assert.equal(linkTarget('REVIEW.md', 'docs/../x.md'), 'x.md');
+  for (const t of ['../x.md', '/etc/x', '..', '.', '']) assert.equal(linkTarget('REVIEW.md', t), null, t);
 });

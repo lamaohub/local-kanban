@@ -33,6 +33,7 @@ function form({ labels = [], status = 'todo' } = {}) {
   const calls = { statusSelect: [], links: [], issue: [], timeline: [], created: [] };
   const answer = {};
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: null, drawerProject: 'vv', slug: 'vv' },
     setTimeout: () => 0,

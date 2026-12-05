@@ -67,13 +67,32 @@ export function notesIn(text) {
     status: /<status>([^<\s]+)<\/status>/.exec(b)?.[1] || 'completed', final: !INTERIM.test(b),
   }));
 }
+/* The report of a helper handed back, by what Claude Code says of the line, not by its text. A report is delivered as a
+   meta line of the user or a command queued while Claude worked, with its origin — `{kind: 'peer', senderTaskId, body:
+   '[Subagent hand-back] …', handback?: true}` (all 1247 deliveries since 26.09.2026); `from` may be a name
+   («code-review» for a forked skill), `senderTaskId` is the work. A text can only look like one: a quote in a helper's
+   message or a notification's result, a person's pasted words — and the queue operation that announces a report first
+   carries no origin, as the person's queued words do; its delivery follows within seconds. */
+export function reportOf(d) {
+  if (!d || d.isSidechain) return null;
+  const o = d.type === 'user' && d.isMeta ? d.origin
+    : d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment.origin : null;
+  // `handback: true` in newer Claude Code; the frame's line in `body` in all (harness notes may come before it)
+  if (o?.kind !== 'peer' || (o.handback !== true && !/(?:^|\n)\[Subagent hand-back\]/.test(String(o.body ?? '')))) return null;
+  const task = typeof o.senderTaskId === 'string' && o.senderTaskId ? o.senderTaskId : typeof o.from === 'string' && o.from ? o.from : null;
+  // `handbackToolUseId` is a step of the helper's own transcript, not the launch: no use here
+  return task ? { task, ...(typeof o.from === 'string' && o.from !== task ? { from: o.from } : {}) } : null;
+}
 /** Whether the raw transcript line `raw` tells of the end of the work started by step `id` (its task `task`). */
 export function endsIn(raw, id, task) {
-  if (!raw.includes('<task-notification>') && !raw.includes('[Subagent hand-back]')) return false;
-  const text = handedText(raw);
+  if (!raw.includes('<task-notification>') && !raw.includes('[Subagent hand-back]') && !raw.includes('"handback":true')) return false;
+  let d;
+  try { d = JSON.parse(raw); } catch { return false; }
+  const back = reportOf(d);
+  if (back) return Boolean(task) && back.task === task;
+  const text = handedIn(d);
   if (!text) return false;
-  if (notesIn(text).some((n) => n.final && (n.id === id || (task && n.tasks.includes(task))))) return true;
-  return Boolean(task) && text.includes('[Subagent hand-back]') && text.includes(`<agent-message from="${task}"`);
+  return notesIn(text).some((n) => n.final && (n.id === id || (task && n.tasks.includes(task))));
 }
 const STATUS_ENDS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
 export function statusEnds(raw, task) {
@@ -93,12 +112,17 @@ const notesOf = (raw, task) => raw.includes('<task-notification>') && raw.includ
 /** Whether the lines `rest` (raw, oldest first) tell of the end of work `id` (its task `task`). */
 export function endedAmong(rest, id, task) {
   let wrote = false;
+  const reports = []; // reports handed back before the launch knew its work: they count once it does
   for (const raw of rest) {
     if (endsIn(raw, id, task) || statusEnds(raw, task)) return true;
     if (task && wrote && notesOf(raw, task)) return true;
     if (task && helperWrote(raw, task)) wrote = true;
     // both, and the end after it may name the work alone
-    if (!task && raw.includes(id) && raw.includes('<task-id>')) task = notesIn(handedText(raw)).find((n) => n.id === id)?.tasks[0] || null;
+    if (!task && (raw.includes('[Subagent hand-back]') || raw.includes('"handback":true'))) reports.push(raw);
+    if (!task && raw.includes(id) && raw.includes('<task-id>')) {
+      task = notesIn(handedText(raw)).find((n) => n.id === id)?.tasks[0] || null;
+      if (task && reports.some((r) => endsIn(r, id, task))) return true;
+    }
   }
   return false;
 }

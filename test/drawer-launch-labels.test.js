@@ -41,6 +41,7 @@ function card({ status = 'todo', labels = [] } = {}) {
   const els = {};
   const calls = { autosave: 0, lock: [], statusSelect: [] };
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: 'VV-1' },
     document: { createElement: () => fakeEl(), body: fakeEl(), addEventListener() {}, removeEventListener() {}, activeElement: null },

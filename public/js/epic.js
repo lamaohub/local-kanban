@@ -131,7 +131,8 @@ function wireEpic(row, key) {
   row.querySelectorAll('[data-act]').forEach((el) => {
     const a = el.dataset.act;
     if (a === 'auto') { el.onchange = () => act(key, 'PATCH', '/epic', { auto_next: el.checked }, 'Not saved'); return; }
-    if (a === 'through') { el.onchange = () => act(key, 'PATCH', '/epic', { through: el.checked }, 'Not saved'); return; }
+    // a refusal (an epic switched to straight through in its middle) leaves the box as it was
+    if (a === 'through') { el.onchange = async () => { if (!(await act(key, 'PATCH', '/epic', { through: el.checked }, 'Not saved'))) el.checked = !el.checked; }; return; }
     el.onclick = async (ev) => {
       ev.stopPropagation();
       const b = batchOf(el);

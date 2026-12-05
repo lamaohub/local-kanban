@@ -8,6 +8,16 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.30]
+
+### Fixed
+
+- «Health → Instructions» reads REVIEW.md as code review does: a REVIEW.md that is a symbolic link shows the size of its target (it showed the few bytes of the link) and is no longer said to differ from the default branch, nor is a checkout whose only difference is CRLF line ends (`eol=crlf`, `core.autocrlf`). The include lines follow the «Include a skill file» part of the Code Review docs: a repeated skill line counts again toward the eight while a repeated root file does not, a skill file over 30,000 bytes, a symbolic link and a skill path with no file are warned of as skipped lines, and a REVIEW.md whose `@` lines name no file no longer reads «0 files».
+- On a phone the note of a card whose change the board failed to save is now doable: it advised to click «not saved» at the top, and that badge lay under the open card. The note now has its own «Send again» while the change waits to be sent again (the badge's own resend), on a computer as well, and names it. An open label palette moves with «+ label» when the note pushes the card's fields down, instead of covering the row of labels.
+- An epic's batches no longer jump over a batch of tasks done by hand: a batch with nothing in it for Claude (all its open tasks `noclaude`, blocked or asking) used to be skipped when the batch before it was through, and the next one started without its work. The epic now stops there, the batch says it waits for you, and the epic goes on once you did it. A batch accepted while Automations were off now starts the next one once they are on again, instead of being marked done and forgetting it. Switching an epic to «straight through» in its middle is refused while its open tasks have work in copies of their own, which the epic's branch would not see.
+- The chat no longer holds a helper «at work» for two hours after it handed its report back: when the notification after the report was the interim one, the chat had no end at all while the card had the helper done. A report handed back now ends the helper in the chat as it does for the card, also when it comes only as a meta line, and a report quoting another helper's message ends only its own helper.
+- A Terminal window the board opens no longer gets the folders a Claude session put on the board's `PATH`: a board started or restarted under pm2 from a Claude session carried the `bin` of every Claude Code plugin, of the Claude app's skills and of the board's own `kb` (some of them twice), and the window's login shell kept them behind the system folders. They and the repeats are left out now; every other folder stays in its order, Homebrew, nvm and `~/.local/bin` included.
+
 ## [2.0.0-beta.29]
 
 ### Added

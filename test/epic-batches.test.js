@@ -214,6 +214,13 @@ test('portions: up to N runnable tasks of one project in the batch\'s order; ask
   assert.equal(run.nextBatch(bs, 1, 3, {})?.id, 2);
   assert.equal(run.nextBatch(bs, 1, 3, { 2: { state: 'stopped' } })?.id, 3, 'a batch the person stopped is not started by itself');
   assert.equal(run.nextBatch(bs, 1, 3, { 2: { state: 'failed' }, 3: { state: 'running' } }), null);
+  const empty = { id: 4, closed: false, tasks: [] };
+  const manual = { id: 5, closed: false, tasks: [t('Z-1', 'todo', { labels: ['noclaude'] }), t('Z-2', 'done')] };
+  assert.equal(run.nextBatch([bs[0], empty, manual, bs[2]], 1, 3, {})?.id, 5, 'a batch by hand in the middle was skipped');
+  assert.equal(run.nextBatch([bs[0], { id: 6, closed: false, tasks: [t('Z-3', 'todo', { blocked: 1 }), t('Z-4', 'todo', { labels: ['ask'] })] }, bs[2]], 1, 3, {})?.id, 6, 'blocked and asking skipped');
+  const inReview = { id: 7, closed: false, tasks: [t('Z-5', 'review')] };
+  assert.equal(run.nextBatch([bs[0], inReview, bs[2]], 1, 3, {})?.id, 7, 'batch by batch, a batch in Review waits for acceptance');
+  assert.equal(run.nextBatch([bs[0], inReview, bs[2]], 1, 3, {}, true)?.id, 3, 'straight through, a batch handed in is passed over');
   assert.deepEqual(run.batchJudge({ ...batch, tasks: batch.tasks.map((x) => (x.key === 'X-3' ? { ...x, status: 'doing' } : x)) }, { keys: ['X-3', 'X-5'] }, 2), { phase: 'working', keys: ['X-3'] });
   assert.equal(run.batchJudge({ closed: true, tasks: [] }, {}, 2).phase, 'closed');
   assert.equal(run.batchJudge({ closed: false, tasks: [t('X-1', 'review')] }, { keys: ['X-1'] }, 2).phase, 'accepting');
@@ -258,19 +265,19 @@ test('a run: portion after portion as the last goes out of work, the next batch 
   await run.tickEpics(fake);
   assert.equal(calls.length, 2);
   assert.equal(epics.epicSettings(epic.id).run[one].state, 'accepting');
-  // accepted — but Automations are off: the next batch waits
+  // forgotten, and nothing started once they were on again)
   kvSet('automations.on', '0');
   for (const key of [k[0], k[1], k[2]]) await status(key, 'done');
   await run.tickEpics(fake);
   assert.equal(calls.length, 2);
-  assert.equal(epics.epicSettings(epic.id).run[one].state, 'done');
-  // with Automations on, the next batch starts once the last one closes
-  await status(k[2], 'review');
-  epics.saveRun(epic.id, { [one]: { state: 'accepting', keys: [k[2]] } });
+  assert.deepEqual([epics.epicSettings(epic.id).run[one].state, epics.epicSettings(epic.id).run[one].hold], ['accepting', 'automations-off']);
+  await run.tickEpics(fake);
+  assert.equal(calls.length, 2);
+  // with Automations on again, the next batch starts
   kvSet('automations.on', '1');
-  await status(k[2], 'done');
   await run.tickEpics(fake);
   assert.deepEqual(calls.at(-1).keys, [k[3]]);
+  assert.equal(epics.epicSettings(epic.id).run[one].state, 'done');
   assert.equal(epics.epicSettings(epic.id).run[two].state, 'running');
   // a second press on a running batch starts nothing on top of it
   r = await run.runBatch(fake, epic, two, { words });
@@ -430,6 +437,78 @@ test('the queue of To do never takes an epic', async () => {
   assert.deepEqual(queueBatch([t(1, { epic: 1 }), t(2)]), ['DM-2']);
 });
 
+// code that was not there yet; and a batch accepted while Automations were off never handed on once they were on
+test('a batch with nothing for Claude stops the epic until the person did it; one accepted with Automations off hands on once they are on', async () => {
+  const fake = (calls) => ({ inject: async ({ payload }) => { calls.push(payload); for (const key of payload.keys) await status(key, 'prep'); return { statusCode: 200, json: () => ({ ok: true }) }; } });
+  const words = { run: 'Run the kanban skill', doTask: 'Do the tasks', epic: 'Batch {n} of {key}', through: 'Straight through.' };
+  const through = (key) => status(key, 'doing').then(() => status(key, 'review'));
+  kvSet('automations.on', '1');
+  for (const settings of [{ auto_next: true }, { through: true }]) {
+    const P = await add(`Epic with a batch by hand ${JSON.stringify(settings)}`);
+    const k = [];
+    for (const [title, batch] of [['a', 'One'], ['m', 'Two'], ['c', 'Three']]) k.push((await kb(['add', 'demo', title, '-s', 'todo', '--epic', P, '--batch', batch])).stdout.split(' ')[0]);
+    await req('PATCH', `/api/tasks/${k[1]}`, { labels: ['noclaude'] });
+    await req('PATCH', `/api/tasks/${P}/epic`, settings);
+    const calls = [];
+    const epic = { id: (await card(P)).id, key: P };
+    const [one, two, three] = (await view(P)).batches.map((b) => b.id);
+    assert.equal((await run.runBatch(fake(calls), epic, one, { words })).code, 200);
+    await through(k[0]);
+    if (settings.auto_next) await status(k[0], 'done');
+    await run.tickEpics(fake(calls));
+    await run.tickEpics(fake(calls));
+    assert.equal(calls.length, 1, `${JSON.stringify(settings)}: the batch after the one by hand started`);
+    const runs = epics.epicSettings(epic.id).run;
+    assert.deepEqual([runs[two].state, runs[two].by_hand, runs[two].keys], ['accepting', true, [k[1]]], 'the epic does not say it waits for the person');
+    assert.equal(runs[three], undefined);
+    // the person does it: the epic goes on
+    await through(k[1]);
+    if (settings.auto_next) await status(k[1], 'done');
+    await run.tickEpics(fake(calls));
+    assert.deepEqual(calls.at(-1).keys, [k[2]], `${JSON.stringify(settings)}: the epic did not go on after the batch by hand`);
+    assert.equal(epics.epicSettings(epic.id).run[two].state, settings.through ? 'passed' : 'done');
+  }
+  // straight through (no auto_next), accepted while Automations are off: once they are on, the next batch starts
+  const Q = await add('Epic straight through accepted with Automations off');
+  const k = [];
+  for (const [title, batch] of [['a', 'One'], ['b', 'Two']]) k.push((await kb(['add', 'demo', title, '-s', 'todo', '--epic', Q, '--batch', batch])).stdout.split(' ')[0]);
+  await req('PATCH', `/api/tasks/${Q}/epic`, { through: true });
+  const calls = [];
+  const epic = { id: (await card(Q)).id, key: Q };
+  const [one, two] = (await view(Q)).batches.map((b) => b.id);
+  assert.equal((await run.runBatch(fake(calls), epic, one, { words })).code, 200);
+  kvSet('automations.on', '0');
+  await through(k[0]); await status(k[0], 'done');
+  await run.tickEpics(fake(calls));
+  assert.equal(calls.length, 1);
+  assert.equal(epics.epicSettings(epic.id).run[one].hold, 'automations-off', 'the accepted batch was marked done and forgot the next one');
+  kvSet('automations.on', '1');
+  await run.tickEpics(fake(calls));
+  assert.deepEqual(calls.at(-1).keys, [k[1]], 'Automations on again, the next batch did not start');
+  assert.deepEqual([epics.epicSettings(epic.id).run[one].state, epics.epicSettings(epic.id).run[two].state], ['done', 'running']);
+});
+
+// main, and do not see the code of tasks done in copies of their own: refused until those are accepted
+test('straight through is refused while open tasks of the epic have code in copies of their own', async () => {
+  const R = await add('Epic switched to straight through in its middle');
+  const k = [];
+  for (const [title, batch] of [['a', 'One'], ['b', 'Two']]) k.push((await kb(['add', 'demo', title, '-s', 'todo', '--epic', R, '--batch', batch])).stdout.split(' ')[0]);
+  const a = await card(k[0]);
+  db.prepare('INSERT INTO task_worktrees (task_id, path, branch) VALUES (?, ?, ?)').run(a.id, tmp, `claude/${k[0]}`);
+  await status(k[0], 'doing'); await status(k[0], 'review');
+  let r = await req('PATCH', `/api/tasks/${R}/epic`, { through: true });
+  assert.deepEqual([r.statusCode, r.json().reason, r.json().keys], [409, 'own-copies', [k[0]]]);
+  assert.equal((await view(R)).through, false);
+  const { refusalText } = await import('../public/js/unsaved.js');
+  assert.notEqual(refusalText({ status: 409, message: r.json().error }).reason, refusalText({ status: 409, message: '?' }).reason, 'the page has no words for the refusal');
+  // other settings are not refused; an accepted task is shipped
+  assert.equal((await req('PATCH', `/api/tasks/${R}/epic`, { auto_next: true })).statusCode, 200, 'other settings were refused');
+  await status(k[0], 'done');
+  r = await req('PATCH', `/api/tasks/${R}/epic`, { through: true });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().through, true);
+});
+
 test('the words of a batch on the page: progress, the epic\'s badge, the run — every one in the dictionary', async () => {
   const { batchProgress, epicBadge, runWords } = await import('../public/js/epic-rules.js');
   const said = [];
@@ -439,7 +518,7 @@ test('the words of a batch on the page: progress, the epic\'s badge, the run —
   assert.equal(batchProgress({ total: 0 }, tr), '[empty]');
   assert.equal(epicBadge({ batches_n: 7, tasks_n: 37, closed_n: 14, current: 2 }, tr), '[batch] 2/7 · 14/37');
   assert.equal(epicBadge({ batches_n: 2, tasks_n: 4, closed_n: 4, current: null }, tr), '[batches accepted] · 4/4');
-  for (const r of [{ state: 'starting', keys: ['A'] }, { state: 'running', keys: ['A', 'B'] }, { state: 'running', hold: 'limit-high' }, { state: 'accepting' }, { state: 'done' }, { state: 'passed' }, { state: 'stopped' }, { state: 'failed', error: 'x' }]) {
+  for (const r of [{ state: 'starting', keys: ['A'] }, { state: 'running', keys: ['A', 'B'] }, { state: 'running', hold: 'limit-high' }, { state: 'accepting' }, { state: 'accepting', by_hand: true, keys: ['A'] }, { state: 'accepting', hold: 'automations-off' }, { state: 'done' }, { state: 'passed' }, { state: 'stopped' }, { state: 'failed', error: 'x' }]) {
     assert.ok(runWords(r, tr).includes('['), JSON.stringify(r));
   }
   const { readFileSync } = await import('node:fs');

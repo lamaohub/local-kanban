@@ -72,6 +72,7 @@ function renderDrawerLabels() {
         + `<span class="link-chip link-add lbl-ask${askOn ? ' on' : ''}" id="lbl-ask" title="${esc(tr('Claude will ask clarifying questions first and wait for your answer'))}">ask?</span>`);
   if (drawerLocked) return;
   $('lbl-add').onclick = openLabelPicker;
+  placeLabelPicker(); // a picked label moves «+ label», to the next row at times
   $('lbl-ask').onclick = () => {
     if (drawerLocked) return; // a locked card saves nothing: the toggle would only pretend
     drawerLabels = askOn ? drawerLabels.filter((l) => l !== 'ask') : [...drawerLabels, 'ask'];
@@ -149,11 +150,18 @@ function openLabelPicker(e) {
     };
     picker.appendChild(opt);
   }
-  const r = e?.target?.getBoundingClientRect?.() || $('d-labels').getBoundingClientRect();
-  picker.style.left = Math.min(r.left, window.innerWidth - 240) + 'px';
-  picker.style.top = r.bottom + 6 + 'px';
+  placeLabelPicker(picker);
   document.body.appendChild(picker);
   setTimeout(() => document.addEventListener('click', pickerOutside), 0);
+}
+/** The palette hangs in body under «+ label» (the chip is drawn anew with the labels, so it is looked up each time);
+    whatever moves the chip — a note over the fields, a new row of labels — places it again, or it covers the row. */
+function placeLabelPicker(picker = $('lbl-picker')) {
+  if (!picker) return;
+  const add = $('lbl-add');
+  const r = (add?.getClientRects().length ? add : $('d-labels')).getBoundingClientRect();
+  picker.style.left = Math.min(r.left, window.innerWidth - 240) + 'px';
+  picker.style.top = r.bottom + 6 + 'px';
 }
 function pickerOutside(e) {
   const p = $('lbl-picker');
@@ -1310,8 +1318,8 @@ export function applyChecklist(key, list) {
 const clUnsent = new Map(); // `cl:<key>:<id>` → { key, id, body } — what waits to be sent for one item
 let clNoteShown = false;
 const clQueueKey = (key, id) => `cl:${key}:${id}`;
-function clNote(text) {
-  showSaveNote(text);
+function clNote(text, e) {
+  showSaveNote(text, e);
   clNoteShown = Boolean(text);
 }
 function clSaved(key, id, body) {
@@ -1342,7 +1350,7 @@ function clRefused(e, key, id, body) {
     const item = drawerChecklist.find((c) => String(c.id) === String(id));
     if (item && Boolean(item.done) === Boolean(body.done)) { item.done = !body.done; paintChecklistItem(item); }
   }
-  if (key === state.drawerKey) clNote(editRefusedText(e));
+  if (key === state.drawerKey) clNote(editRefusedText(e), e);
 }
 async function resendChecklistItem(k) {
   const job = clUnsent.get(k);
@@ -1415,7 +1423,7 @@ async function deleteChecklistItem(id) {
     if (refusalText(e).gone) { sayRefused(e, key); return; }
     if (e?.status === 404) return;
     if (canRetry(e)) { clUnsent.set(k, { key, id, body: { deleted: true } }); noteUnsaved(() => resendChecklistItem(k), k); }
-    if (key === state.drawerKey) clNote(editRefusedText(e));
+    if (key === state.drawerKey) clNote(editRefusedText(e), e);
   }
 }
 
@@ -2743,7 +2751,7 @@ async function resendTaskEdit(key) {
 }
 const unsentCreates = new Map();
 function editRefusedText(e) {
-  if (e?.status >= 500) return tr('The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.');
+  if (e?.status >= 500) return tr('The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.');
   return refusalLine('The change is not saved', e, tr);
 }
 /** The card lets go of what the server refused. A PATCH is all or nothing: left in the form, a refused field went out with
@@ -2766,20 +2774,27 @@ function takeBackRefused(fields, e) {
 }
 function createRefusedText(e) {
   if (e?.offline) return tr('The task is not created yet: there is no connection to the board. It is created by itself once the connection is back.');
-  if (e?.status >= 500) return tr('The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.');
+  if (e?.status >= 500) return tr('The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.');
   return refusalLine('The task is not created', e, tr);
 }
 // the note stands for a field refused while the rest of its edit is on the way: saving that rest proves nothing about the field
 let refusedNote = null;
 function sayFieldRefused(key, e) {
-  showSaveNote(editRefusedText(e));
+  showSaveNote(editRefusedText(e), e);
   refusedNote = key;
 }
-function showSaveNote(text) {
+/* The advice of the note is to be done where it is read: on a phone the open card covers the «not saved» badge of the
+   top bar, so what waits in the resend queue (`canRetry`) gets «Send again» in the note itself — the badge's own
+   resend. The note pushes the card's fields down, so an open label palette follows its «+ label». */
+function showSaveNote(text, e) {
   refusedNote = null;
   const el = $('d-save-note');
-  el.textContent = text || '';
+  $('d-save-text').textContent = text || '';
+  const again = $('d-save-retry');
+  again.classList.toggle('hidden', !text || !canRetry(e));
+  again.onclick = () => retryUnsaved();
   el.classList.toggle('hidden', !text);
+  placeLabelPicker();
 }
 function queueCreate(formId, body, pend) {
   unsentCreates.set(formId, { body, pend });
@@ -2833,7 +2848,7 @@ async function doAutosaveOnce() {
         refusedTyped.keep(key, back, patch);
         if (key === state.drawerKey) takeBackRefused(back, e);
         if (restQueued) queueTaskEdit(key, rest); // as data: the card may close before it is sent
-        if (key === state.drawerKey) { if (back.length) sayFieldRefused(key, e); else showSaveNote(editRefusedText(e)); }
+        if (key === state.drawerKey) { if (back.length) sayFieldRefused(key, e); else showSaveNote(editRefusedText(e), e); }
         else if (!canRetry(e)) styledAlert(`${key}: ${refusalLine('The change is not saved', e, tr)}`);
         if (r.refresh) refresh(); // the card showed an old column: the board and the card are read again
         Object.assign(e, { saidInCard: true, restQueued });
@@ -2871,7 +2886,7 @@ async function createTask(formId, body, pend) {
     if (canRetry(e)) queueCreate(formId, body, pend);
     if (formId === newFormId) { // the form is still the one typed into: it says why, and waits for a pause
       createFailedForm = formId;
-      showSaveNote(createRefusedText(e));
+      showSaveNote(createRefusedText(e), e);
     }
     throw Object.assign(e, { saidInCard: true });
   } finally {

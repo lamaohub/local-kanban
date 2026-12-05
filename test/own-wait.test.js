@@ -140,6 +140,9 @@ const interim = (id, task) => `<task-notification>\n<task-id>${task}</task-id>\n
   + '<result>This agent has not reported yet.</result>\n</task-notification>';
 const finished = (task) => `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>Agent "Acceptance: afisha" finished</summary>\n</task-notification>`;
 const handBack = (task) => `Another Claude session sent a message:\n<agent-message from="${task}">\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to.\n</agent-message>`;
+// a report is delivered as a meta line of the user or a queued command, with its origin `peer` — never a plain line
+const peer = (task) => ({ kind: 'peer', from: task, senderTaskId: task, body: '[Subagent hand-back] The text below is the final report of a subagent.' });
+const handedBackLine = (task) => JSON.stringify({ type: 'user', isMeta: true, timestamp: at(), origin: peer(task), message: { role: 'user', content: [{ type: 'text', text: handBack(task) }] } });
 const helper = (id, task) => [bg(id, 'accept the afisha', 'Agent'), result(id, `Async agent launched successfully.\nagentId: ${task} (internal ID)`)];
 
 test('a helper waiting on work of its own is not over: its interim notification ends no wait (TIC-126)', () => {
@@ -149,12 +152,13 @@ test('a helper waiting on work of its own is not over: its interim notification 
   // a question of the person meanwhile does not end it either
   assert.equal(ownWaitIn([...lines, human('are you on it?'), says('Yes, 4 of 5 are back.')])?.own, true);
   // the report handed back is the end …
-  assert.equal(ownWaitIn([...lines, human(handBack('ae1da76b')), says('The last report is in.')])?.own, false, 'the report handed back did not end the helper');
+  assert.equal(ownWaitIn([...lines, handedBackLine('ae1da76b'), says('The last report is in.')])?.own, false, 'the report handed back did not end the helper');
   // … and so is the notification that it finished
   assert.equal(ownWaitIn([...lines, human(finished('ae1da76b')), says('Here is the summary.')])?.own, false, 'the helper that finished still holds Claude «at work»');
-  // the hand-back as the transcript writes it, quotes escaped in the JSON of the line
+  // its announcement in the queue is no end (the person's queued words come so too); its delivery is
   const raw = JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: at(), content: handBack('ae1da76b') });
-  assert.equal(ownWaitIn([...lines, raw, says('The last report is in.')])?.own, false, 'the escaped quotes of the line hid the hand-back');
+  assert.equal(ownWaitIn([...lines, raw])?.own, true, 'the queue\'s announcement ended the helper');
+  assert.equal(ownWaitIn([...lines, raw, handedBackLine('ae1da76b'), says('The last report is in.')])?.own, false);
 });
 
 test('a helper started long before the end that was read still counts: the board reads further back (TIC-126)', async () => {
@@ -320,10 +324,12 @@ test('a hand-back or a final notification quoted in a tool\'s answer or in Claud
   assert.equal(ownWaitIn([...lines, ...grep(`11571\n${finished(task)}`)])?.own, true, 'an old final notification in a tool\'s answer ended the helper');
   assert.equal(ownWaitIn([...lines, ...grep(`<task-notification>\n<tool-use-id>toolu_H</tool-use-id>\n<status>completed</status>\n</task-notification>`)])?.own, true, 'a quote naming the step ended it');
   assert.equal(ownWaitIn([...lines, human('quote it'), says(handBack(task)), system()])?.own, true, 'a hand-back in Claude\'s words ended the helper');
-  // what Claude Code hands in still ends it: the person's line, a queued command, a queue operation
-  assert.equal(ownWaitIn([...lines, human(handBack(task)), says('In.')])?.own, false, 'the hand-back handed in did not end it');
-  const queuedCmd = (text) => JSON.stringify({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: text, commandMode: 'task-notification' } });
-  assert.equal(ownWaitIn([...lines, queuedCmd(handBack(task)), says('In.')])?.own, false, 'the hand-back queued while Claude worked did not end it');
+  // what Claude Code hands in still ends it: its meta line, a queued command, a queue operation — and the person's
+  // own line pasting a report does not
+  assert.equal(ownWaitIn([...lines, handedBackLine(task), says('In.')])?.own, false, 'the hand-back handed in did not end it');
+  assert.equal(ownWaitIn([...lines, human(handBack(task)), says('In.')])?.own, true, 'the person\'s words pasting a report ended the helper');
+  const queuedCmd = (text, origin) => JSON.stringify({ type: 'attachment', timestamp: at(), attachment: { type: 'queued_command', prompt: text, commandMode: 'task-notification', ...(origin ? { origin } : {}) } });
+  assert.equal(ownWaitIn([...lines, queuedCmd(handBack(task), peer(task)), says('In.')])?.own, false, 'the hand-back queued while Claude worked did not end it');
   assert.equal(ownWaitIn([...lines, queuedCmd(finished(task)), says('In.')])?.own, false, 'the final notification queued did not end it');
   assert.equal(ownWaitIn([...lines, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: at(), content: finished(task) }), says('In.')])?.own, false);
   // one block may name several works: «3 background agents didn't finish before the previous session ended»

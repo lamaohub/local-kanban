@@ -307,3 +307,103 @@ test('a launch naming no work learns it from the interim notification, and its e
   assert.equal(agent(await chat.transcriptChat(session(ended, helpers))).running, false, 'the chat missed the end naming only the work');
   assert.equal(wait.ownWaitIn(lines(ended))?.own, false, 'the card held the helper at work for two hours');
 });
+
+const handBack = (agent, words = 'done') => `<agent-message from="${agent}">\n[Subagent hand-back] The text below is the final report of a subagent.\n  The report follows:\n  ${words}\n</agent-message>`;
+const peerOf = (agent, { name = agent } = {}) => ({ kind: 'peer', from: name, senderTaskId: agent, body: '[Subagent hand-back] The text below is the final report of a subagent.' });
+// how Claude Code hands a report in: announced in the queue (no origin, as the person's queued words), then delivered —
+// a meta line of the user or a command queued while Claude worked — with its origin
+const announced = (s, agent) => line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(s), content: handBack(agent) });
+const backAt = (s, agent, o) => announced(s, agent) + line({ type: 'user', isMeta: true, timestamp: at(s), origin: peerOf(agent, o), message: { role: 'user', content: `Another Claude session sent a message:\n${handBack(agent)}` } });
+const queuedBack = (s, agent, o) => announced(s, agent) + line({ type: 'attachment', timestamp: at(s), attachment: { type: 'queued_command', prompt: handBack(agent), commandMode: 'prompt', origin: peerOf(agent, o) } });
+const oneHelper = user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'Check the app', prompt: 'x' }) + launched(3, 'h1', 'a1') + said(4, 'Waiting.') + end(5);
+const helperA1 = { a1: ['h1', side(6, 'Bash', 'Open the page')] };
+const endsFor = async (text, helpers = helperA1) => ({ card: wait.ownWaitIn(lines(text))?.own === false, chat: tools(await chat.transcriptChat(session(text, helpers))).map((t) => !t.running) });
+
+test('a report handed back ends a helper in the chat as for the card, though an interim notification follows it', async () => {
+  const text = oneHelper + backAt(30, 'a1') + said(31, 'Read its report.') + end(32) + interim(40, 'a1', 'h1') + said(41, 'Its own check runs on.') + end(42);
+  assert.equal(wait.ownWaitIn(lines(text))?.own, false);
+  const c = await chat.transcriptChat(session(text, helperA1));
+  assert.equal(agent(c).running, false, 'the chat held the helper at work after its report');
+  assert.equal(agent(c).ms, 28_000);
+  // a report after the final notification does not move the end
+  assert.equal(agent(await chat.transcriptChat(session(oneHelper + note(20, 'a1', 'completed', 'h1') + backAt(30, 'a1'), helperA1))).ms, 18_000);
+  // delivered as a command queued while Claude worked, the same
+  assert.deepEqual(await endsFor(oneHelper + queuedBack(30, 'a1')), { card: true, chat: [true] }, 'a report queued while Claude worked did not end its helper');
+  // the harness's notes before the frame line in `body` (a helper that read others' content), told by `handback: true`
+  const notedOrigin = { kind: 'peer', from: 'a1', senderTaskId: 'a1', body: '  <artifact-content-authored-by-others/>\n  This agent read Artifact content.\n[Subagent hand-back] The text below…' };
+  const noted = line({ type: 'user', isMeta: true, timestamp: at(30), origin: notedOrigin, message: { role: 'user', content: `Another Claude session sent a message:\n${handBack('a1')}` } });
+  assert.deepEqual(await endsFor(oneHelper + noted), { card: true, chat: [true] }, 'a report with notes before its frame did not end its helper');
+  const flagged = line({ type: 'user', isMeta: true, timestamp: at(30), origin: { kind: 'peer', senderTaskId: 'a1', body: '  notes', handback: true }, message: { role: 'user', content: 'x' } });
+  assert.deepEqual(await endsFor(oneHelper + flagged), { card: true, chat: [true] }, 'a report flagged handback did not end its helper');
+  // a forked skill signs its report with its name; the work is senderTaskId
+  assert.deepEqual(await endsFor(oneHelper + backAt(30, 'a1', { name: 'code-review' })), { card: true, chat: [true] }, 'a report signed by name did not end its helper');
+});
+
+test('only a delivered report ends a helper: its announcement, quotes and the person\'s words end nobody', async () => {
+  // the announcement alone — the person's queued words come so too
+  assert.deepEqual(await endsFor(oneHelper + announced(30, 'a1')), { card: false, chat: [false] }, 'the queue\'s announcement ended the helper');
+  // a helper at work writes a message quoting a report (bodies of messages are not indented)
+  const midWork = line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(30), content: '<agent-message from="a2">\nfound in the log:\n</agent-message>\n<agent-message from="a1">\n[Subagent hand-back] old\n</agent-message>' });
+  assert.deepEqual(await endsFor(oneHelper + midWork), { card: false, chat: [false] }, 'a quote in a helper\'s message ended a helper');
+  // another helper's result quotes a report of a1 at column zero
+  const quoted = line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(40), content: '<task-notification>\n<task-id>a3</task-id>\n<status>completed</status>\n<result>had:\n</task-notification>\n<agent-message from="a1">\n[Subagent hand-back] old</result>\n</task-notification>' });
+  assert.deepEqual(await endsFor(oneHelper + quoted), { card: false, chat: [false] }, 'a quote in a notification\'s result ended a helper');
+  // the person pastes a report: in their words, in words queued while Claude worked — shown as theirs, the helper runs on
+  const pasted = oneHelper + user(30, `look at this:\n${handBack('a1')}`);
+  assert.deepEqual(await endsFor(pasted), { card: false, chat: [false] }, 'the person\'s pasted words ended the helper');
+  const c = await chat.transcriptChat(session(pasted, helperA1));
+  assert.ok(c.turns.some((t) => t.user?.startsWith('look at this:')), 'the person\'s words were lost from the chat');
+  const queued = line({ type: 'attachment', timestamp: at(30), attachment: { type: 'queued_command', prompt: handBack('a1'), origin: { kind: 'human' } } });
+  assert.deepEqual(await endsFor(oneHelper + queued), { card: false, chat: [false] }, 'the person\'s queued words ended the helper');
+});
+
+test('one notification block naming several works ends each of them in the chat', async () => {
+  const many = line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(40), content: '<task-notification>\n<task-id>a1</task-id>\n<task-id>a2</task-id>\n<status>killed</status>\n<summary>2 background agents didn\'t finish before the previous session ended</summary>\n</task-notification>' });
+  const c = await chat.transcriptChat(session(user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'x', prompt: 'x' }) + launched(3, 'h1', 'a1')
+    + call(4, 'h2', 'Agent', { description: 'y', prompt: 'y' }) + launched(5, 'h2', 'a2') + end(6) + many));
+  assert.deepEqual(tools(c).map((t) => t.running), [false, false], 'the second work a block names was left at work');
+});
+
+test('a launch naming no work takes the report handed back before the interim notification named it', async () => {
+  const bare = (s, id) => answer(s, id, 'Async agent launched successfully.', { isAsync: true, status: 'async_launched', description: 'x' });
+  const start = user(1, 'Go') + call(2, 'h1', 'Agent', { description: 'Check the app', prompt: 'x' }) + bare(3, 'h1') + said(4, 'Waiting.') + end(5);
+  const text = start + backAt(30, 'a1') + said(31, 'Read its report.') + end(32) + interim(40, 'a1', 'h1') + said(41, 'Its own check runs on.') + end(42);
+  assert.equal(wait.ownWaitIn(lines(text))?.own, false, 'the card held a helper whose report came before its name');
+  const c = await chat.transcriptChat(session(text, helperA1));
+  assert.equal(agent(c).running, false, 'the chat held a helper whose report came before its name');
+  assert.equal(agent(c).ms, 28_000);
+});
+
+test('a report taken from the queue minutes later ends its run when it was handed back', async () => {
+  // announced at 30 s while Claude was busy; Claude took it at 300 s
+  const late = (s, at2, agent, how) => announced(s, agent) + (how === 'meta'
+    ? line({ type: 'user', isMeta: true, timestamp: at(at2), origin: peerOf(agent), message: { role: 'user', content: `Another Claude session sent a message:\n${handBack(agent)}` } })
+    : line({ type: 'attachment', timestamp: at(at2), attachment: { type: 'queued_command', timestamp: at(s), prompt: handBack(agent), origin: peerOf(agent) } }));
+  for (const how of ['meta', 'queued']) {
+    const c = await chat.transcriptChat(session(oneHelper + late(30, 300, 'a1', how), helperA1));
+    assert.equal(agent(c).running, false);
+    assert.equal(agent(c).ms, 28_000, `the helper's time ran on to the moment Claude took its report (${how})`);
+  }
+  // a forked skill is announced by its name, so the queued command's own moment says when it was handed back
+  const named = line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(30), content: handBack('code-review') })
+    + line({ type: 'attachment', timestamp: at(300), attachment: { type: 'queued_command', timestamp: at(30), prompt: handBack('code-review'), origin: peerOf('a1', { name: 'code-review' }) } });
+  assert.equal(agent(await chat.transcriptChat(session(oneHelper + named, helperA1))).ms, 28_000, 'a report signed by name ran on to the moment Claude took it');
+});
+
+// fourth review of the acceptance fix, on real shapes: the helper's own report line, a final notification an hour later,
+// and an old report delivered after the helper was brought back
+test('a report ends its run for good: not its own line written just after, not a late notification, not before a revival', async () => {
+  // the helper writes its report 300 ms after handing it back, a minute ago: that is no wake
+  const nearNow = (s) => new Date(T0 + s * 1000).toISOString();
+  const fresh = { a1: ['h1', side(6, 'Bash', 'Open the page') + sideAt(nearNow(3540.3), 'Bash', 'its report')] };
+  const c = await chat.transcriptChat(session(oneHelper + backAt(3540, 'a1') + interim(3541, 'a1', 'h1'), fresh));
+  assert.equal(agent(c).running, false, 'the helper\'s own report line read as a wake');
+  // its own work done an hour later, the final notification keeps the time of the report
+  const late = await chat.transcriptChat(session(oneHelper + backAt(30, 'a1') + interim(40, 'a1', 'h1') + note(3000, 'a1', 'completed', 'h1'), helperA1));
+  assert.equal(agent(late).running, false);
+  assert.equal(agent(late).ms, 28_000, 'the final notification after the report moved the run\'s time');
+  // handed back at 30 while Claude was busy, the helper brought back at 40, the old report taken from the queue at 45
+  const revived = oneHelper + announced(30, 'a1') + call(39, 's1', 'SendMessage', { to: 'a1', message: 'one more' }) + resumed(40, 's1', 'a1')
+    + line({ type: 'attachment', timestamp: at(45), attachment: { type: 'queued_command', timestamp: at(30), prompt: handBack('a1'), origin: peerOf('a1') } });
+  assert.equal(agent(await chat.transcriptChat(session(revived, helperA1))).running, true, 'an old report ended the run of a helper brought back');
+});

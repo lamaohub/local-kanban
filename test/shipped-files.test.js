@@ -131,6 +131,10 @@ test('every picture in a shipped markdown file has an absolute address to a file
     for (const url of urls) {
       seen += 1;
       assert.match(url, /^https:\/\//, `${rel}: the picture ${url} has a relative address — the npm page may not show it`);
+      // a picture on GitHub is one of the public repository's main: the private one and other branches answer 404 to a visitor
+      if (/^https:\/\/(raw\.githubusercontent\.com|github\.com)\//.test(url) && !/^https:\/\/github\.com\/(user-attachments\/|lamaohub\/local-kanban\/raw\/main\/)/.test(url)) {
+        assert.match(url, /^https:\/\/raw\.githubusercontent\.com\/lamaohub\/local-kanban\/main\//, `${rel}: ${url} is not on main of the public repository — a visitor gets 404`);
+      }
       const own = url.match(/^https:\/\/raw\.githubusercontent\.com\/lamaohub\/local-kanban\/main\/([^?#]+)/);
       if (own) assert.ok(existsSync(join(ROOT, own[1])), `${rel}: ${url} points at ${own[1]}, which is not in the repository`);
     }

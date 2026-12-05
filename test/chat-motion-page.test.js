@@ -196,3 +196,20 @@ test('after a slow `same` answer the stream and the lit chat\'s own look wait ou
   await settle();
   assert.equal(page.asked, 2, 'the lit chat\'s own look after a `same` answer went past the rest');
 });
+
+// (fill: forwards, height 0) is cancelled, or it held the light invisible while Claude worked
+test('the light that comes back while it folds away shows: its fold-out is cancelled', async () => {
+  let data = answer({ v: 'v1', working: true });
+  const page = chatPage(() => data);
+  await settle();
+  const live = page.log.parentNode.querySelector('.chat-live') || page.doc.root.querySelector('.chat-live');
+  assert.ok(live.innerHTML.includes('chat-working'), 'no light');
+  data = answer({ v: 'v2', working: false });
+  await look(page);
+  const out = page.doc.animations.filter((a) => a.el === live && a.opts.fill === 'forwards');
+  assert.equal(out.length, 1, 'the light did not fold away');
+  data = answer({ v: 'v3', working: true });
+  await look(page);
+  assert.ok(live.innerHTML.includes('chat-working'), 'the light did not come back');
+  assert.ok(out[0].cancelled, 'the fold-out still holds the light that came back');
+});

@@ -1129,6 +1129,13 @@ const I18N_RU = {
   'REVIEW.md differs from {branch}': 'REVIEW.md отличается от {branch}',
   'more than {n} included files — code review takes at most {n}': 'подключено больше {n} файлов — код-ревью берёт не больше {n}',
   'REVIEW.md past its limits': 'REVIEW.md за пределами',
+  'a link to {path}': 'ссылка на {path}',
+  'REVIEW.md is a link to a file that is not in {branch} — code review gets no instructions from it': 'REVIEW.md — ссылка на файл, которого нет в {branch}, — код-ревью не получит из него указаний',
+  'REVIEW.md: a broken link': 'REVIEW.md: битая ссылка',
+  'no such skill file in {branch} — the line is skipped': 'такого файла скилла нет в {branch} — строка пропускается',
+  'a symbolic link is not included — commit a copy of the file': 'символическая ссылка не подключается — закоммитьте копию файла',
+  'a skill file over {n} bytes is skipped': 'файл скилла больше {n} байт пропускается',
+  'REVIEW.md: include lines skipped': 'REVIEW.md: строки @ пропущены',
   '{n} bytes or more with the files it includes — a file that reaches the limit is skipped whole': '{n} байт и больше с подключёнными файлами — файл, который доходит до предела, пропускается целиком',
   'not in {branch}': 'нет в {branch}',
   'no origin/HEAD — the default branch is not known here': 'нет origin/HEAD — ветка по умолчанию здесь неизвестна',
@@ -1240,6 +1247,7 @@ const I18N_RU = {
   'The epic {key} runs straight through: its next batch starts once this one is handed in, before anything is shipped, and builds on its commits — leave them where they are and do not ship to main; the epic ships once, when the owner says so.': 'Эпик {key} идёт сквозным запуском: следующая пачка стартует, как только эта сдана, ещё до выкатки, и строится на её коммитах — оставь их, где они есть, и не выкатывай в main; эпик выкатывается один раз, по слову владельца.',
   'Handed in — the next batch runs; waits for your acceptance': 'Сдана — идёт следующая пачка; ждёт твоей приёмки',
   'Everything started — waits for your acceptance': 'Всё запущено — ждёт твоей приёмки',
+  'Nothing in it for Claude — the epic waits for you': 'Для Claude тут ничего нет — эпик ждёт тебя',
   'Stopped — no next portion starts': 'Остановлена — следующая порция не запустится',
   'Epic: the batches accepted and the tasks closed': 'Эпик: принятые пачки и закрытые задачи',
   'Plan': 'План',
@@ -1610,6 +1618,7 @@ const I18N_RU = {
   'No such folder — check KB_CLAUDE_DIR. Nothing was written.': 'Папки нет — проверь KB_CLAUDE_DIR. Ничего не записано.',
   'no such folder — check KB_CLAUDE_DIR; the board does not make it': 'папки нет — проверь KB_CLAUDE_DIR; сама доска её не создаёт',
   'there is no such skill any more': 'такого скилла больше нет',
+  'the code of tasks of this epic is in copies of their own, which the epic\'s branch does not see — accept them first': 'код задач этого эпика лежит в их собственных копиях, а ветка эпика его не видит — сперва прими их',
   'could not get the shared version — no network, and the board does not ship this skill': 'не удалось взять общую версию — нет сети, а доска такого скилла с собой не везёт',
   'Nothing was written: the board does not touch settings.json as it is now — see above.': 'Ничего не записано: такой settings.json доска не трогает — см. выше.',
   'settings.json is read-only — the board cannot connect from here. Make it writable, or add the entries by hand.': 'settings.json только для чтения — отсюда доска не подключится. Разреши запись или добавь записи руками.',
@@ -1864,9 +1873,9 @@ const I18N_RU = {
   'this device no longer has the key of the board, it may have been changed — copy what you typed, then reload the page and enter the key': 'у этого устройства больше нет ключа доски, возможно, его сменили — скопируй набранное, обнови страницу и введи ключ',
   'The task is not created': 'Задача не создана',
   'The task is not created yet: there is no connection to the board. It is created by itself once the connection is back.': 'Задача ещё не создана: нет связи с доской. Она создастся сама, когда связь вернётся.',
-  'The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.': 'Задача ещё не создана: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «не сохранено» вверху.',
+  'The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.': 'Задача ещё не создана: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «Повторить».',
   'The change is not saved': 'Правка не сохранена',
-  'The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.': 'Правка ещё не сохранена: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «не сохранено» вверху.',
+  'The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.': 'Правка ещё не сохранена: доска ответила ошибкой — подробности в «Настройках → Ошибки». Следующая правка попробует снова — или нажми «Повторить».',
   'Could not read the file': 'Не удалось прочитать файл',
   'Could not add the folder': 'Не удалось добавить папку',
   'The project is not created': 'Проект не создан',
@@ -2249,6 +2258,7 @@ function applyLang() {
   set('#sync-badge', 'title', 'GitHub sync queue');
   set('#offline-badge', 'textContent', 'not saved');
   set('#offline-badge', 'title', 'The board could not reach the server — the change was not saved');
+  set('#d-save-retry', 'textContent', 'Send again'); // the card's own resend, under its note of a refused save
 }
 applyLang();
 

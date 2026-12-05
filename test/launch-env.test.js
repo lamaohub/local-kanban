@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import { bin as fullPath } from '../src/bin-path.js';
 
@@ -18,6 +19,7 @@ const BOARD = {
   PM2_HOME: '/x/.pm2', PM2_JSON_PROCESSING: 'true', NODE_APP_INSTANCE: '0', KB_PANEL_URL: 'http://localhost:9101/pm2.json',
   KB_PANEL_INFO: '/x/info.json', KB_SKILLS_EXTRA: '/x/skills', CLAUDECODE: '1', ANTHROPIC_API_KEY: 'sk-board',
 };
+const SESSION_DIRS = [join(process.env.HOME, '.claude', 'plugins', 'cache', 'market', 'figma', '2.1.30', 'bin'), fileURLToPath(new URL('../bin', import.meta.url))];
 const leaked = (env) => Object.keys(env).filter((k) => k in BOARD || /^(pm_|PM2_|KB_)/.test(k));
 const readEnv = (file) => Object.fromEntries(readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 
@@ -39,7 +41,8 @@ before(async () => {
     writeFileSync(join(fakes, name), `#!/bin/sh\n/usr/bin/env > '${join(root, `${name}.env`)}'\n`);
     chmodSync(join(fakes, name), 0o755);
   }
-  process.env.PATH = `${fakes}:${process.env.PATH}`;
+  // and what a Claude session leaves on the PATH of the board under pm2: a plugin's bin, the board's own kb, twice
+  process.env.PATH = `${fakes}:${SESSION_DIRS.join(':')}:${process.env.PATH}:${SESSION_DIRS.join(':')}`;
   mkdirSync(join(root, 'claude', 'projects', '-site'), { recursive: true });
   writeFileSync(join(root, 'claude', 'projects', '-site', `${SID}.jsonl`),
     `${JSON.stringify({ type: 'assistant', timestamp: '2026-12-03T09:00:14.000Z', message: { content: [{ type: 'text', text: `Run it:\n\`\`\`\n${CMD}\n\`\`\`` }] } })}\n`);
@@ -82,15 +85,51 @@ test('the user environment keeps who and where the person is, and nothing of the
   const { userEnv } = await import('../src/user-env.js');
   const env = userEnv({ ...BOARD, HOME: '/h', USER: 'u', LOGNAME: 'u', SHELL: '/bin/zsh', PATH: '/usr/bin', TMPDIR: '/t/', LANG: 'en_US.UTF-8', SSH_AUTH_SOCK: '/s', HTTPS_PROXY: 'http://p' });
   assert.deepEqual(env, { HOME: '/h', USER: 'u', LOGNAME: 'u', SHELL: '/bin/zsh', PATH: '/usr/bin', TMPDIR: '/t/', LANG: 'en_US.UTF-8', SSH_AUTH_SOCK: '/s', HTTPS_PROXY: 'http://p' });
+  // a whole name, not its start: TERM_PROGRAM is the board's terminal, PATH_* and HOME_* are someone's settings
+  assert.deepEqual(userEnv({ TERM_PROGRAM: 'vscode', PATH_EXTRA: '/x', HOMEBREW_PREFIX: '/opt', USER_ID: '1', SHELLX: 'y', TERM: 'xterm' }), { TERM: 'xterm' });
   // the board's own Claude (inside the board) takes the same base — the board's port never reaches it either
   const { cleanEnv } = await import('../src/phantom.js');
   assert.deepEqual(leaked(cleanEnv({ ...BOARD, HOME: '/h' })), []);
+});
+
+// The board's PATH came from the shell pm2 was started from — under the owner's sandbox a Claude session's: its plugins'
+// bin, the Claude app's skills, the personal board's bin twice. A login shell keeps that tail behind the system folders.
+test('the user PATH is the board\'s without what a Claude session or a board put on it, and keeps all the person\'s', async () => {
+  const { userPath, userEnv } = await import('../src/user-env.js');
+  const home = join(root, 'home');
+  const board = join(root, 'board'); // a checkout of the board: bin/kb, and package.json of local-kanban beside it
+  const global = join(root, 'global'); // a folder of global commands where npm linked kb and local-kanban: the person's
+  for (const dir of [join(board, 'bin'), join(global, 'bin')]) mkdirSync(dir, { recursive: true });
+  for (const name of ['kb', 'local-kanban']) {
+    writeFileSync(join(board, 'bin', name), '');
+    writeFileSync(join(global, 'bin', name), '');
+  }
+  writeFileSync(join(board, 'package.json'), JSON.stringify({ name: 'local-kanban' }));
+  const desktop = process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'Claude') : join(home, '.config', 'Claude');
+  const traces = [
+    join(home, '.claude', 'plugins', 'cache', 'claude-plugins-official', 'figma', '2.1.30', 'bin'),
+    join(desktop, 'local-agent-mode-sessions', 'skills-plugin', 'efb9648c', 'b6aa0c4c', 'bin'),
+    join(board, 'bin'),
+  ];
+  const person = [join(home, '.nvm', 'versions', 'node', 'v22.10.0', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin',
+    '//Applications/Topaz Gigapixel AI.app/Contents/Resources/bin', join(global, 'bin'), join(home, '.local', 'bin'), join(home, 'Library', 'pnpm'),
+    join(home, '.claude', 'local'), join(home, '.claudex', 'plugins', 'bin')];
+  const path = [traces[2], traces[2], ...person.slice(0, 5), '/usr/bin', traces[0], ...person.slice(5), traces[1], '/opt/homebrew/bin'].join(':');
+  assert.deepEqual(userPath(path, { HOME: home }).split(':'), person);
+  assert.equal(userEnv({ HOME: home, PATH: path }).PATH, person.join(':'));
+  // a Claude Code with a config folder of its own puts its plugins there
+  assert.equal(userPath(`/usr/bin:${join(root, 'cfg', 'plugins', 'p', 'bin')}`, { HOME: home, CLAUDE_CONFIG_DIR: join(root, 'cfg') }), '/usr/bin');
+  assert.equal(userEnv({ HOME: home }).PATH, undefined);
 });
 
 test('▶ in Terminal opens the window with the person\'s environment, not the board\'s', async () => {
   const env = await opened({ method: 'POST', url: '/api/launch', payload: { mode: 'terminal', project: 'site', text: 'Install the site' } });
   assert.deepEqual(leaked(env), [], 'the board\'s environment went to the Terminal');
   assert.equal(env.HOME, process.env.HOME);
+  const dirs = env.PATH.split(':');
+  assert.deepEqual(SESSION_DIRS.filter((d) => dirs.includes(d)), [], 'what a Claude session put on the board\'s PATH went to the Terminal');
+  assert.equal(dirs[0], fakes);
+  assert.equal(new Set(dirs).size, dirs.length, 'a folder twice on the PATH');
 });
 
 test('«Continue» in Terminal too', async () => {

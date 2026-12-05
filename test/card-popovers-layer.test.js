@@ -35,5 +35,12 @@ test('every popover a card opens into body stands over the card, on a phone and 
   for (const [cls, mod] of POPOVERS) {
     assert.match(read(mod), new RegExp(`className = '${esc(cls)}'`), `${mod} no longer makes .${cls} — the list here is stale`);
     assert.ok(z(`.${cls}`) > card, `.${cls} (z ${z(`.${cls}`)}) opens under the card (z ${card}) — nothing in it can be clicked`);
+    // and no later rule aimed at the popover itself (a v3 override, an #id) puts it back under the card
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      const sels = m[1].split(',').map((x) => x.trim());
+      const v = m[2].match(/z-index:\s*([^;}\s]+)/)?.[1]; // a var() is not read here: it has to be a number to be checked
+      if (v === undefined || !sels.some((x) => new RegExp(`(\\.${esc(cls)}|#${esc(cls)})$`).test(x))) continue;
+      assert.ok(Number(v) > card, `${m[1].trim()} sets z ${v} on .${cls}, under the card (z ${card})`);
+    }
   }
 });

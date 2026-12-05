@@ -21,8 +21,12 @@ export function runWords(r, tr) {
   if (!r?.state) return '';
   const keys = (r.keys || []).join(', ');
   if (r.state === 'starting') return `${tr('Starting Claude on')} ${keys}…`;
-  if (r.state === 'running') return r.hold === 'limit-high' ? tr('Waits: the subscription limit is past 80%') : `${tr('In work')}: ${keys}`;
-  if (r.state === 'accepting') return tr('Everything started — waits for your acceptance');
+  // accepted while Automations are off: the next batch is owed, the head of the epic says what it waits for
+  if (r.hold === 'automations-off') return tr('Accepted');
+  if (r.hold === 'limit-high' && (r.state === 'running' || r.state === 'accepting')) return tr('Waits: the subscription limit is past 80%');
+  if (r.state === 'running') return `${tr('In work')}: ${keys}`;
+  // nothing in the batch for Claude (by hand, blocked, asking): the epic goes on once the person did it
+  if (r.state === 'accepting') return r.by_hand ? `${tr('Nothing in it for Claude — the epic waits for you')}${keys ? `: ${keys}` : ''}` : tr('Everything started — waits for your acceptance');
   if (r.state === 'passed') return tr('Handed in — the next batch runs; waits for your acceptance');
   if (r.state === 'done') return tr('Accepted');
   if (r.state === 'stopped') return tr('Stopped — no next portion starts');

@@ -5,6 +5,7 @@ import { currentLimits } from './claude-limits.js';
 import { PERMISSION_MODES } from './phantom.js';
 import { EFFORT_LEVELS } from './launch.js';
 import { batchesOf, epicSettings, saveLaunch, saveRun } from './epics.js';
+import { worktreeOf } from './worktrees.js';
 
 export const RUN_TICK_MS = 5000;
 /** A window of the subscription past this share holds the next portion (the same bound as the queue of To do). */
@@ -14,6 +15,7 @@ const IN_PLAY = new Set(['prep', 'doing', 'deploy']);
 /** A batch every task of which is out of work: handed in (ready, review) or accepted. Pure. */
 export const handedIn = (batch) => batch.tasks.length > 0 && batch.tasks.every((t) => HANDED.has(t.status));
 const HANDED = new Set(['ready', 'review', 'done', 'cancelled']);
+const CLOSED = new Set(['done', 'cancelled']);
 /** The states of a batch's run the board still leads. */
 export const LEADING = new Set(['starting', 'running', 'accepting']);
 /** The starts awaited in this process (`<epic>:<batch>`): a `starting` run not among them is one the board went down in
@@ -43,14 +45,20 @@ export function batchJudge(batch, run, portion) {
   const next = nextPortion(batch, portion);
   return next ? { phase: 'next', ...next } : { phase: 'accepting' };
 }
-/** The batch the board starts by itself after `doneId` closed: the next one in order that has something to start — not
-    one the person stopped, nor one whose start failed (that waits for the person), nor one already led. Pure. */
-export function nextBatch(batches, doneId, portion, run = {}) {
+/** The batch the board turns to by itself after `doneId` closed (or, `through`, was handed in): the next one in order that
+    is not done yet — not one the person stopped, nor one whose start failed (that waits for the person), nor one already
+    led. A batch with nothing the board starts (all its open tasks by hand, blocked, asking) is returned too: it is the
+    person's turn, and the epic stops there — skipped, the batch after it was built without its code. Empty, accepted or
+    (`through`) handed in — passed over. Pure. */
+export function nextBatch(batches, doneId, portion, run = {}, through = false) {
   const at = batches.findIndex((b) => b.id === doneId);
   for (const b of batches.slice(at + 1)) {
     const state = run[b.id]?.state;
     if (state === 'stopped' || state === 'failed' || LEADING.has(state)) continue;
-    if (!b.closed && nextPortion(b, portion)) return b;
+    if (!b.tasks.length || b.closed) continue;
+    if (nextPortion(b, portion)) return b;
+    if (through && handedIn(b)) continue;
+    return b;
   }
   return null;
 }
@@ -87,6 +95,14 @@ export function runningBatch(epicId, exceptId, through = false) {
     return b;
   }
   return null;
+}
+
+/** The open tasks of the epic whose work sits in a copy of their own (not the epic's branch claude/<epic key>): switched to
+    straight through, the epic's next batches work in its own branch made from main and do not see that code — the switch
+    is refused until they are accepted (or their copies gone). Done and cancelled tasks are left out: accepted, shipped. */
+export function ownCopies(epicId, epicKey) {
+  return batchesOf(epicId).flatMap((b) => b.tasks).filter((t) => !CLOSED.has(t.status))
+    .filter((t) => { const w = worktreeOf(t.id); return w && w.branch !== `claude/${epicKey}`; }).map((t) => t.key);
 }
 
 /* One start of Claude through the board's own route (`launchOnBoard` of the Automations — `POST /api/launch` inside the
@@ -152,6 +168,16 @@ export function stopBatch(epic, batchId) {
   return true;
 }
 
+/* The board turns to the next batch: its first portion starts — or, nothing in it for Claude, it is led as waiting for the
+   person (`by_hand`, the open tasks in `keys`): the tick then hands on from it once the person did them, as from any batch. */
+async function handOn(app, epic, next, portion, now) {
+  const p = nextPortion(next, portion);
+  if (p) { await startPortion(app, epic, next, p); return; }
+  const run = epicSettings(epic.id).run;
+  run[next.id] = { state: 'accepting', by_hand: true, keys: next.tasks.filter((t) => !CLOSED.has(t.status)).map((t) => t.key), at: now };
+  saveRun(epic.id, run);
+  announce(epic.id);
+}
 const limitHigh = (now) => { const w = currentLimits(now).windows; return [w.five_hour, w.seven_day].some((x) => x && x.used >= RUN_LIMIT_PCT); };
 
 /** One look at every epic the board runs a batch of. Each batch is read afresh before it is judged — a start awaited for
@@ -176,9 +202,9 @@ export async function tickEpics(app, now = Date.now()) {
       const j = batchJudge(batch, r, s.portion);
       if (j.phase === 'working') continue;
       if (j.phase === 'accepting') {
-        const next = s.through && handedIn(batch) && automationsOn() && !runningBatch(epic.id, id, true) ? nextBatch(batches, id, s.portion, s.run) : null;
+        const next = s.through && handedIn(batch) && automationsOn() && !runningBatch(epic.id, id, true) ? nextBatch(batches, id, s.portion, s.run, true) : null;
         if (next && limitHigh(now)) { if (r.hold !== 'limit-high') save({ ...r, hold: 'limit-high' }); continue; }
-        if (next) { save({ ...r, state: 'passed', hold: undefined, at: now }); await startPortion(app, epic, next, nextPortion(next, s.portion)); continue; }
+        if (next) { save({ ...r, state: 'passed', hold: undefined, at: now }); await handOn(app, epic, next, s.portion, now); continue; }
         if (r.state !== 'accepting' || r.hold) save({ ...r, state: 'accepting', hold: undefined });
         continue;
       }
@@ -187,12 +213,13 @@ export async function tickEpics(app, now = Date.now()) {
         await startPortion(app, epic, batch, j);
         continue;
       }
-      // closed: the person accepted every task of it. The next batch, if it is owed and the limit holds it, keeps this one
-      // waiting (`hold`) — marked done, the start would be forgotten
-      const next = (s.auto_next || s.through) && automationsOn() && !runningBatch(epic.id, id, s.through) ? nextBatch(batches, id, s.portion, s.run) : null;
-      if (next && limitHigh(now)) { if (r.hold !== 'limit-high') save({ ...r, hold: 'limit-high' }); continue; }
+      // closed: the person accepted every task of it. The next batch, if it is owed and Automations are off or the limit
+      // holds it, keeps this one waiting (`hold`) — marked done, the start would be forgotten when they are on again
+      const next = (s.auto_next || s.through) && !runningBatch(epic.id, id, s.through) ? nextBatch(batches, id, s.portion, s.run, s.through) : null;
+      const hold = !next ? null : !automationsOn() ? 'automations-off' : limitHigh(now) ? 'limit-high' : null;
+      if (hold) { if (r.hold !== hold) save({ ...r, hold }); continue; }
       save({ ...r, state: 'done', hold: undefined, at: now });
-      if (next) await startPortion(app, epic, next, nextPortion(next, s.portion));
+      if (next) await handOn(app, epic, next, s.portion, now);
     }
   }
 }

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, posix, relative, resolve } from 'node:path';
 import { claudeDir, expandPath } from './config.js';
 import { bin } from './bin-path.js';
 
@@ -169,13 +169,16 @@ export async function projectHealth(dir, skip = new Set()) {
   };
 }
 
-export const REVIEW_LIMITS = { files: 8, bytes: 150000 };
+export const REVIEW_LIMITS = { files: 8, bytes: 150000, skill_bytes: 30000 };
 const REVIEW_FILE = 'REVIEW.md';
 const DEFAULT_REF = 'refs/remotes/origin/HEAD';
 const GIT_MS = 10_000; // a loaded machine starts git slowly; past this the line says «could not tell»
 const REFS_MAX = 400; // the branches looked into for a REVIEW.md off the default branch
 const REVIEW_READ_MAX = 1024 * 1024; // the root REVIEW.md is read for its includes up to this size
-const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', LC_ALL: 'C' };
+const LINK_HOPS = 5; // a REVIEW.md that is a symbolic link is followed inside the branch this many times
+const LINK_MODE = '120000';
+// literal pathspecs: an include name such as `*.md` is a file name, not a pattern
+const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_LITERAL_PATHSPECS: '1', LC_ALL: 'C' };
 function git(dir, args, { input = '', buffer = false } = {}) {
   return new Promise((done) => {
     const child = execFile(bin('git'), ['-C', dir, ...args], { timeout: GIT_MS, maxBuffer: 8 * 1024 * 1024, env: gitEnv, encoding: buffer ? 'buffer' : 'utf8' },
@@ -198,7 +201,7 @@ export function reviewIncludes(text) {
     }
     if (fence) continue;
     const m = raw.trim().match(/^@(\S+)$/);
-    if (m && (!m[1].includes('/') || /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(m[1]))) out.push(m[1]);
+    if (m && m[1] !== '.' && m[1] !== '..' && (!m[1].includes('/') || /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(m[1]))) out.push(m[1]);
   }
   return out;
 }
@@ -210,6 +213,75 @@ export function parseBatchCheck(text, n) {
     const m = (lines[i] || '').match(/^\S+ (\S+) (\d+)$/);
     return m && m[1] === 'blob' ? { size: Number(m[2]) } : null;
   });
+}
+
+/** `git ls-tree -l -z` read: path → {mode, sha, size} of each blob (a link is a blob of mode 120000). Pure. */
+export function parseLsTree(text) {
+  const out = new Map();
+  for (const rec of String(text).split('\0')) {
+    const m = rec.match(/^(\d+) (\S+) (\S+) +(\S+)\t([\s\S]+)$/);
+    if (m && m[2] === 'blob') out.set(m[5], { mode: m[1], sha: m[3], size: Number(m[4]) });
+  }
+  return out;
+}
+
+/** Where a symbolic link at `from` points inside the repository, or null when it leaves it. Pure. */
+export function linkTarget(from, text) {
+  if (!text || posix.isAbsolute(text)) return null;
+  const to = posix.normalize(posix.join(posix.dirname(from), text));
+  return to === '.' || to === '..' || to.startsWith('../') ? null : to;
+}
+
+/** What code review takes of the include lines `names` (in order), by the docs: `entries` — path → {mode, size} on the
+    default branch, `own` — the bytes of REVIEW.md. {files, bytes, skipped: [{name, why}]}, `why` one of count, bytes,
+    skill-size, missing (a skill path with no file), link. Pure. */
+export function includePlan(names, entries, own, limits = REVIEW_LIMITS) {
+  const seen = new Set();
+  const skipped = [];
+  let files = 0;
+  let bytes = own;
+  for (const name of names) {
+    const skill = name.includes('/');
+    if (!skill) {
+      if (seen.has(name)) continue; // «at most eight different files»: a root file once
+      seen.add(name);
+    }
+    const e = entries.get(name);
+    if (!e) {
+      if (skill) skipped.push({ name, why: 'missing' }); // a root name with no file stays plain text, unreported
+      continue;
+    }
+    if (e.mode === LINK_MODE) { skipped.push({ name, why: 'link' }); continue; }
+    if (skill && e.size > limits.skill_bytes) { skipped.push({ name, why: 'skill-size' }); continue; }
+    if (files >= limits.files) { skipped.push({ name, why: 'count' }); continue; }
+    if (bytes + e.size >= limits.bytes) { skipped.push({ name, why: 'bytes' }); continue; }
+    files++;
+    bytes += e.size;
+  }
+  return { files, bytes, skipped };
+}
+
+/** The same text but for the ends of lines: a checkout with eol=crlf (or core.autocrlf) differs from the blob only so. */
+const sameText = (a, b) => Buffer.compare(a, b) === 0 || a.toString('latin1').replace(/\r\n/g, '\n') === b.toString('latin1').replace(/\r\n/g, '\n');
+
+/** REVIEW.md on the branch `def`, a symbolic link followed inside the branch: {path, sha, size, link} — no `sha` when
+    the link leads nowhere on the branch; null when git did not answer. */
+async function defaultReview(top, def) {
+  let path = REVIEW_FILE;
+  let link;
+  for (let hop = 0; hop <= LINK_HOPS; hop++) {
+    const ls = await git(top, ['ls-tree', '-l', '-z', def, '--', path]);
+    if (ls.err) return null;
+    const e = parseLsTree(ls.out).get(path);
+    if (!e) return { link };
+    if (e.mode !== LINK_MODE) return { path, sha: e.sha, size: e.size, link };
+    const text = await git(top, ['cat-file', 'blob', e.sha]);
+    if (text.err) return null;
+    link ??= text.out;
+    path = linkTarget(path, text.out);
+    if (!path) return { link };
+  }
+  return { link };
 }
 
 const shortRef = (r) => r.replace(/^refs\/(heads|remotes)\//, '');
@@ -246,19 +318,21 @@ async function reviewOfRepo(top) {
   const branch = shortRef(def);
   const own = found[0];
   if (!own) return { ...out, state: 'absent', branch, ...elsewhere };
-  const res = { ...out, state: 'in-default', branch, size: own.size, ...elsewhere };
-  if (own.size > REVIEW_READ_MAX) return res;
-  const blob = await git(top, ['cat-file', 'blob', `${def}:${REVIEW_FILE}`], { buffer: true });
+  // a symbolic link: git keeps the text of the link, the size and the words are its target's on the branch
+  const at = await defaultReview(top, def);
+  if (!at) return { ...out, state: 'unknown', work };
+  const res = { ...out, state: 'in-default', branch, ...(at.sha ? { size: at.size } : {}), ...(at.link !== undefined ? { link: at.link } : {}), ...elsewhere };
+  if (!at.sha || at.size > REVIEW_READ_MAX) return res;
+  const blob = await git(top, ['cat-file', 'blob', at.sha], { buffer: true });
   if (blob.err) return res;
   if (work) {
-    try { work.same = Buffer.compare(await readFile(join(top, REVIEW_FILE)), blob.out) === 0; } catch { /* unreadable: not told */ }
+    try { work.same = sameText(await readFile(join(top, REVIEW_FILE)), blob.out); } catch { /* unreadable: not told */ }
   }
-  const names = [...new Set(reviewIncludes(blob.out.toString('utf8')))];
-  if (!names.length) return res;
-  const inc = await git(top, ['cat-file', '--batch-check'], { input: names.map((n) => `${def}:${n}\n`).join('') });
+  const lines = reviewIncludes(blob.out.toString('utf8'));
+  if (!lines.length) return res;
+  const inc = await git(top, ['ls-tree', '-l', '-z', def, '--', ...new Set(lines)]);
   if (inc.err) return res;
-  const sizes = parseBatchCheck(inc.out, names.length).filter(Boolean).map((x) => x.size);
-  return { ...res, includes: { files: sizes.length, bytes: own.size + sizes.reduce((a, b) => a + b, 0) } };
+  return { ...res, includes: includePlan(lines, parseLsTree(inc.out), at.size) };
 }
 
 /** REVIEW.md for the project in `dir`: its repository's, asked once per repository of a walk (`repos`: root → promise). */

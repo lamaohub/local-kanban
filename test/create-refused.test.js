@@ -28,6 +28,7 @@ function form(serverSays) {
   const timers = new Map();
   let next = 1;
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: null, drawerProject: 'vv', slug: 'vv' },
     tr: (s) => `ru:${s}`,
@@ -66,7 +67,7 @@ function form(serverSays) {
     'var timelineStatus = null;', take('function drawTimeline('),
     take('async function createTask('),
   ].join('\n'), box);
-  const note = () => (els['d-save-note'] && !els['d-save-note'].classList.contains('hidden') ? els['d-save-note'].textContent : null);
+  const note = () => (els['d-save-note'] && !els['d-save-note'].classList.contains('hidden') ? els['d-save-text'].textContent : null);
   const fire = async () => {
     const all = [...timers];
     timers.clear();
@@ -89,7 +90,7 @@ const TITLE = 'thirty letters of a task title'; // 30
 
 test('a creation the server fails is said in the form, and the next letters do not send a request each', async () => {
   for (const [server, said, queued] of [
-    [500, 'ru:The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.', true],
+    [500, 'ru:The task is not created yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.', true],
     ['down', 'ru:The task is not created yet: there is no connection to the board. It is created by itself once the connection is back.', true],
     [400, 'ru:The task is not created: ru:the board did not accept it', false],
   ]) {
@@ -139,5 +140,5 @@ test('the note of a refused creation belongs to its form: a new form and an open
   assert.match(body('export function openDrawerNew('), /showSaveNote\(null\);/, 'a new form «+» shows the refusal of the previous one');
   assert.match(body('export function openDrawer('), /showSaveNote\(null\);/, 'an opened task shows the refusal of a form «+»');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<div id="d-save-note" class="lock-note hidden" role="status"><\/div>/, 'the card has no place for the note');
+  assert.match(html, /<div id="d-save-note" class="lock-note save-note hidden" role="status"><span id="d-save-text"><\/span>/, 'the card has no place for the note');
 });

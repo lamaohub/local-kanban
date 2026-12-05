@@ -1,8 +1,8 @@
 import { followEpic, resolveTask } from './tasks.js';
 import { addBatch, batchByName, deleteBatch, epicOf, epicView, orderBatches, placeProblem, placeTask, planFileName, planOf, planProblem, renameBatch,
-  saveSettings, savePlan, settingsProblem, titleProblem } from '../epics.js';
+  epicSettings, saveSettings, savePlan, settingsProblem, titleProblem } from '../epics.js';
 import { taskEvent } from '../task-shape.js';
-import { runBatch, runProblem, stopBatch } from '../epic-run.js';
+import { ownCopies, runBatch, runProblem, stopBatch } from '../epic-run.js';
 import { requestSession } from '../claude-sessions.js';
 import { scalarParam } from '../query-params.js';
 import { emit } from '../bus.js';
@@ -66,6 +66,13 @@ export default async function epicRoutes(app) {
     const t = taskOr404(req, reply); if (!t) return reply;
     const problem = settingsProblem(req.body);
     if (problem) return reply.code(400).send(problem);
+    // straight through in the middle of an epic: the next batches work in the epic's branch, which does not hold the code
+    // of tasks done in copies of their own — refused until they are accepted
+    const own = req.body?.through === true && !epicSettings(t.id).through ? ownCopies(t.id, t.key) : [];
+    if (own.length) {
+      return reply.code(409).send({ reason: 'own-copies', field: 'through', keys: own,
+        error: `the code of ${own.join(', ')} is in copies of their own, not in the epic's branch — accept them first, then switch the epic to straight through` });
+    }
     saveSettings(t.id, req.body || {});
     return told(t);
   });

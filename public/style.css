@@ -668,6 +668,14 @@ button.ask-opt:disabled { opacity: .6; cursor: default; }
   font-size: 12px; color: var(--warn-text); background: var(--warn-bg);
   border: 1px solid var(--warn-border); border-radius: 7px; padding: 6px 10px;
 }
+/* the note of a refused save and its «Send again» — on a phone the card covers the «not saved» badge of the top bar */
+.save-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.save-note > span { flex: 1 1 200px; min-width: 0; }
+.save-retry {
+  font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--border);
+  border-radius: 7px; padding: 4px 10px; cursor: pointer;
+}
+.save-retry:hover { border-color: var(--accent); }
 .drawer :disabled { opacity: .55; cursor: not-allowed; }
 .drawer.drawer-ghost { position: fixed; margin: 0; z-index: 20; pointer-events: none; animation: none !important; }
 .drawer-place { flex-shrink: 0; align-self: stretch; }

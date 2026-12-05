@@ -4,7 +4,7 @@ import { watch } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { emit } from './bus.js';
 import { helpersOf, humanText, ownWords, readTail, resultText, toolSummary } from './work-feed.js';
-import { handedIn, inBackground, notesIn, OWN_WAIT_MAX_MS, promptText, STOPS, wentBackground } from './own-wait.js';
+import { handedIn, inBackground, notesIn, OWN_WAIT_MAX_MS, promptText, reportOf, STOPS, wentBackground } from './own-wait.js';
 
 export const CHAT_TEXT_MAX = 20000;  // a message longer than this is cut, with "…"
 export const TURNS_DEFAULT = 15;     // the newest turns a chat gets; "earlier" asks for more
@@ -14,14 +14,28 @@ const INTERRUPTED = /^\[Request interrupted by user/;
 const HELPER_TOOLS = new Set(['Agent', 'Task']);
 const HELPER_LIVE_MS = 10 * 60_000;
 const WAKE_LOOK_MS = 2 * 3600_000;
+const REPORT_WRITTEN_MS = 5000;  // a helper writes its report 20–500 ms after handing it back (226 of 226 of 600 transcripts)
 
 const TASK_ENDS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
+const ANNOUNCED = /^<agent-message from="([^"\s]+)"[^\n]*\n(?:[ \t][^\n]*\n)*\[Subagent hand-back\]/;
 export function notifications(d) {
   // own («<agent-message>») has no other end in the transcript
   const st = d?.type === 'attachment' ? d.attachment : null;
   if (st?.type === 'task_status' && typeof st.taskId === 'string' && st.taskId && TASK_ENDS.has(st.status)) {
     return [{ task: st.taskId, status: st.status, record: true }]; // written when Claude Code learns it, often late
   }
+  // a helper's report handed back is its end, as for the card (own-wait.js `reportOf`, by the line's origin): the
+  // notification after it may be the interim one, which ends nothing — the chat held such a helper at work for two hours
+  // while the card had it done. `back`: it does not move the end of a run a notification has ended already
+  const r = reportOf(d);
+  if (r) {
+    // the moment it was handed back: a report waits in the queue while Claude is busy (up to minutes)
+    const sent = Number.isFinite(d.sentAtMs) ? d.sentAtMs : Date.parse(d.attachment?.timestamp);
+    return [{ task: r.task, ...(r.from ? { from: r.from } : {}), status: 'completed', back: true, ...(Number.isFinite(sent) ? { sent } : {}) }];
+  }
+  // the queue's announcement of a report: no end (the person's queued words come so too) — only the moment of one
+  const told = d?.type === 'queue-operation' && d.operation === 'enqueue' && typeof d.content === 'string' ? ANNOUNCED.exec(d.content)?.[1] : null;
+  if (told) return [{ task: told, status: 'completed', announce: true }];
   const text = handedIn(d); // a queued notification; Claude Code before 2.1.300 woke Claude with a line of the user
   if (typeof text !== 'string' || !text.trimStart().startsWith('<task-notification>')) return [];
   // a block may name several works («3 background agents didn't finish…»): an end of each
@@ -314,12 +328,14 @@ function picturesOf(blocks, uuid) {
 /** The chat items one transcript line holds: what the person said, what Claude wrote, the steps it took, the end of a
     turn — and results, kept only to be paired with their call. */
 export function chatItems(d) {
-  if (!d || typeof d !== 'object' || d.isMeta || d.isSidechain) return [];
+  if (!d || typeof d !== 'object' || d.isSidechain) return [];
   const at = Date.parse(d.timestamp);
   if (!Number.isFinite(at)) return [];
   if (d.type === 'system' && d.subtype === 'turn_duration' && Number.isFinite(d.durationMs)) return [{ at, kind: 'end', ms: d.durationMs }];
   const notes = notifications(d);
   if (notes.length) return notes.map((note) => ({ at, kind: 'notified', ...note }));
+  // a text Claude Code puts in (a skill's): nothing of the chat — but a helper's report comes so too, and its end is above
+  if (d.isMeta) return [];
   // them as this attachment only (`origin.kind: 'human'`), never as a line of the person: they stay in their turn.
   const a = d.type === 'attachment' ? d.attachment : null;
   const prompt = a?.type === 'queued_command' ? promptText(a.prompt) : null;
@@ -429,8 +445,37 @@ export function chatTurns(items) {
     delete call.ms;
     delete call.steps;
     delete call.ended;
+    delete call.byReport;
   };
+  const endBy = (call, it) => {
+    // Claude Code writes a notification when it takes it, with the moment it came: one from before the helper was
+    // brought back ended the run before, not this one
+    if (it.at < (call.resumed ?? -Infinity)) return;
+    if ((it.record || it.back) && !call.running) return;
+    const told = it.back ? announced.get(it.task) ?? (it.from ? announced.get(it.from) : undefined) : undefined;
+    const handed = it.back ? Math.min(it.at, it.sent ?? told ?? it.at) : it.at; // a report waits in the queue while Claude is busy
+    if (it.back && handed < (call.resumed ?? -Infinity)) return; // a report of the run before the helper was brought back
+    // a run its report ended keeps that time: the notification after it (the helper's own work done, maybe an hour later)
+    // only tells it is through, so a wake is looked for after it
+    if (call.byReport && !call.running && !it.back) {
+      if (it.status === 'completed') call.ended = Math.max(call.ended ?? 0, it.at);
+      if (it.steps !== undefined) call.steps = it.steps;
+      return;
+    }
+    call.running = false;
+    call.error = it.status === 'failed';
+    // a report ends its run when it was handed back, not when Claude took it from the queue
+    const when = Math.max(call.resumed ?? call.at, handed);
+    call.ms = it.ms !== undefined ? (call.before || 0) + it.ms : runTime(call, when);
+    // it back — that is no wake
+    if (it.status === 'completed') call.ended = it.back ? Math.max(when, it.at) + REPORT_WRITTEN_MS : when;
+    call.byReport = Boolean(it.back);
+    if (it.steps !== undefined) call.steps = it.steps;
+  };
+  const reports = new Map(); // helper → its report handed back while no launch was known by its name
+  const announced = new Map(); // helper → when the queue last announced a report of it
   for (const it of items) {
+    if (it.announce) { announced.set(it.task, it.at); continue; }
     // pass, in the order of the transcript: a stop before a helper was brought back does not end the run after it
     if (it.kind === 'halt') {
       const stopped = byTask.get(it.task);
@@ -438,21 +483,16 @@ export function chatTurns(items) {
       continue;
     }
     const call = it.kind === 'notified' ? byTask.get(it.task) || calls.get(it.id) : it.kind === 'result' && calls.get(it.id);
-    if (!call) continue;
-    // answer did not, and the end that follows may name the work alone
-    if (it.interim) { if (call.bg && it.task && !byTask.has(it.task)) byTask.set(it.task, call); continue; }
-    if (it.kind === 'notified') {
-      // Claude Code writes a notification when it takes it, with the moment it came: one from before the helper was
-      // brought back ended the run before, not this one
-      if (it.at < (call.resumed ?? -Infinity)) continue;
-      if (it.record && !call.running) continue;
-      call.running = false;
-      call.error = it.status === 'failed';
-      call.ms = it.ms !== undefined ? (call.before || 0) + it.ms : runTime(call, it.at);
-      if (it.status === 'completed') call.ended = it.at;
-      if (it.steps !== undefined) call.steps = it.steps;
+    if (!call) { if (it.back && it.task && !reports.has(it.task)) reports.set(it.task, it); continue; } // before its launch knew the work's name
+    // answer did not, and the end that follows may name the work alone; so may its report, handed back before it
+    if (it.interim) {
+      if (call.bg && it.task && !byTask.has(it.task)) {
+        byTask.set(it.task, call);
+        if (reports.has(it.task)) endBy(call, reports.get(it.task));
+      }
       continue;
     }
+    if (it.kind === 'notified') { endBy(call, it); continue; }
     call.error = it.error;
     if (it.label) call.text = it.label;
     const brought = it.bg && it.task ? byTask.get(it.task) : null;

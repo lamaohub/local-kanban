@@ -35,6 +35,7 @@ function card() {
   const calls = { closePicker: 0, autosave: 0, linkPicker: 0, deleteLink: 0, refreshFields: [], closeMenu: 0 };
   const selects = {};
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: 'VV-1' },
     tr: (s) => s,
@@ -194,6 +195,7 @@ const sseSrc = readFileSync(new URL('../public/js/sse.js', import.meta.url), 'ut
 function batchRunner(slug, tasks, drawerKey) {
   const calls = { sync: 0, refresh: 0, render: 0 };
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     applyEvents,
     state: { slug, tasks, search: '', searchHits: null, drawerKey },
     ALL: '*', SPECIAL_VIEWS: ['#dash', '#now', '#review', '#horizon', '#calendar', '#chaos', '#settings'],

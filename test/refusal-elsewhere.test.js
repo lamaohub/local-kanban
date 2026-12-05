@@ -217,6 +217,7 @@ function card({ open = 'VV-1' } = {}) {
   const calls = { api: [], alerts: [], closed: 0, refreshed: 0, links: [], comments: 0, popClosed: 0, opened: [] };
   const els = {};
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     state: { drawerKey: open },
     tr, seg: (s) => encodeURIComponent(String(s)), refusalText, refusalLine, commentKeys: createCommentKeys(),
     answer: () => ({}),
@@ -347,6 +348,7 @@ test('Accept on a deleted task says so and takes the card off; a failure keeps t
     const els = {};
     const calls = { alerts: [], closed: 0, refreshed: 0 };
     const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
       $: (id) => { if (!els[id]) els[id] = {}; return els[id]; }, seg: (s) => s, state: { drawerKey: 'VV-1' },
       api: async () => { if (err) throw err; return {}; },
       sayRefused: (e, key) => { const r = refusalText(e); calls.alerts.push(tr(r.text)); if (r.gone && key === box.state.drawerKey) { calls.closed++; box.state.drawerKey = null; } if (r.refresh) calls.refreshed++; },
@@ -368,6 +370,7 @@ test('▶ on a deleted task: the right words, and the card and its ghost go', as
   const takeSse = takeFrom(sse, 'sse.js');
   const calls = { alerts: [], closed: 0, refreshed: 0 };
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     tr, refusalLine, refusalText, state: { drawerKey: 'VV-1' },
     styledAlert: (m) => calls.alerts.push(m), flashButton: () => {}, openTerminalOf: () => {}, copyText: async () => true,
     askProjectFolder: async () => false, getSetting: () => 'board', pickedSetting: () => 'board', boardOnly, effortOf, startEffort, checksOnly, launchMode: async () => 'board', manualRefusal: () => ({}),
@@ -402,6 +405,7 @@ function openCard({ server = 'up' } = {}) {
   const els = {};
   const calls = { patches: [], alerts: [], closed: 0, refreshed: 0, queued: new Map(), dropped: [] };
   const box = {
+    placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: 'VV-1' },
     tr, seg: (s) => s, canRetry, changedFields, refusalText, refusalLine, refusedFields,
@@ -456,7 +460,7 @@ function openCard({ server = 'up' } = {}) {
     take('async function doAutosaveOnce('),
   ].join('\n'), box);
   box.$('d-title').value = 'found edit';
-  const note = () => (els['d-save-note'] && !els['d-save-note'].classList.contains('hidden') ? els['d-save-note'].textContent : null);
+  const note = () => (els['d-save-note'] && !els['d-save-note'].classList.contains('hidden') ? els['d-save-text'].textContent : null);
   const typed = async (title) => { box.$('d-title').value = title; await box.doAutosave(); await settle(); };
   return { box, calls, note, typed };
 }
@@ -464,7 +468,7 @@ function openCard({ server = 'up' } = {}) {
 test('an edit the server fails (5xx) is said in the card, waits behind «not saved» and gets there once the server answers', async () => {
   const c = openCard({ server: 500 });
   await c.typed('found edit more words'); // an unhandled refusal rejects here
-  assert.equal(c.note(), 'ru:The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “not saved” at the top.');
+  assert.equal(c.note(), 'ru:The change is not saved yet: the board answered with an error — the details are in Settings → Errors. Your next change tries again, or click “Send again”.');
   assert.ok(c.calls.queued.has('task:VV-1'), 'the failed edit is not behind the «not saved» badge');
   assert.equal(c.box.$('d-title').value, 'found edit more words', 'the typed text left the field');
   c.box.server = 'up';
