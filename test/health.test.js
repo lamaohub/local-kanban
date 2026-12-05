@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { bin as fullPath } from '../src/bin-path.js';
 import { join } from 'node:path';
-import { importsOf, ruleIsScoped, everywhere, projectHealth, healthView, NORMS, WALK_AT_ONCE } from '../src/health.js';
+import { importsOf, ruleIsScoped, everywhere, memoryHome, projectHealth, healthView, NORMS, WALK_AT_ONCE } from '../src/health.js';
 import { fileState, healthGroups, healthCounts, startTotal, walkBarHTML, walkPct } from '../public/js/health-rules.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'kb-health-')));
@@ -46,6 +46,27 @@ test('a project is measured as a session started in its folder reads it', async 
   assert.deepEqual(p.nested.map((f) => [f.kind, f.path]), [['scoped', '.claude/rules/scoped.md'], ['nested', 'src/CLAUDE.md']],
     'a subfolder\'s CLAUDE.md and a rule with paths: are apart, the bigger first; node_modules is not walked');
   assert.equal(p.chars, p.files.reduce((n, f) => n + f.chars, 0));
+});
+
+test('CK-1113: the auto memory is the repository\'s — for a project in a subfolder and for a worktree of it', async () => {
+  const git = (cwd, ...args) => execFileSync(fullPath('git'), args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', HOME: root } });
+  const repo = join(root, 'mono');
+  put('mono/sub/CLAUDE.md', 'sub\n');
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  git(repo, 'worktree', 'add', '-q', join(repo, '.claude/worktrees/k-1'), '-b', 'k-1');
+  const mem = (dir) => `claude/projects/${dir.replace(/[^A-Za-z0-9-]/g, '-')}/memory/MEMORY.md`;
+  put(mem(repo), '- the repository\'s note\n');
+  put(mem(join(repo, 'sub')), '- a folder Claude Code never reads\n');
+
+  assert.equal(await memoryHome(join(repo, 'sub')), repo, 'a subfolder of a repository');
+  assert.equal(await memoryHome(join(repo, '.claude/worktrees/k-1/sub')), repo, 'a worktree — the repository it belongs to');
+  assert.equal(await memoryHome(join(root, 'work/proj')), join(root, 'work/proj'), 'outside git — the folder itself');
+  for (const dir of [join(repo, 'sub'), join(repo, '.claude/worktrees/k-1/sub')]) {
+    const p = await projectHealth(dir, new Set());
+    assert.equal(p.files.find((f) => f.kind === 'memory')?.chars, '- the repository\'s note\n'.length, dir);
+  }
 });
 
 test('the answer: a project without a folder, with a missing folder, and the groups of the page', async () => {

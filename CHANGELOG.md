@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.32]
+
+### Fixed
+
+- «Health → Instructions» counts the auto memory of a project in a subfolder of a git repository, or in a worktree of it: Claude Code keeps one memory per repository and loads it from the folder of the repository's root, while «Health» looked for it under the project's own folder, found nothing, and showed every such project about the size of its MEMORY.md lighter than «Start set» did.
+
 ## [2.0.0-beta.31]
 
 ### Fixed

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, parse, posix, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, posix, relative, resolve } from 'node:path';
 import { claudeDir, expandPath } from './config.js';
 import { bin } from './bin-path.js';
 
@@ -121,11 +121,36 @@ async function nestedOf(root, seen) {
 }
 
 /* The auto memory of the project — Claude Code loads the first 200 lines or 25 KB of its MEMORY.md, whichever is less
-   (the docs, «Auto memory»); only that part is counted. Its folder is the project's path with every other sign a `-`. */
+   (the docs, «Auto memory»); only that part is counted. Its folder is the path of the git repository's root with every
+   other sign a `-` — one memory for every subfolder and worktree of a repository (the docs: «all worktrees and
+   subdirectories within the same repo share one auto memory directory»; the transcripts agree: a session in a subfolder
+   of a monorepo, or in a worktree of it, loads the MEMORY.md of the monorepo's root). Outside git — the folder itself. */
 const MEMORY_LINES = 200;
 const MEMORY_BYTES = 25 * 1024;
+
+/** The folder whose path names the auto memory of a session started in `dir`: the nearest folder with `.git` above it;
+    when that `.git` is a file (a worktree), the working folder of the repository it belongs to. Read from the disk, git
+    is not run. */
+export async function memoryHome(dir) {
+  const dirs = chain(dir).reverse();
+  for (const d of dirs) {
+    const dot = join(d, '.git');
+    let st;
+    try { st = await stat(dot); } catch { continue; }
+    if (st.isDirectory()) return d;
+    try {
+      const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dot, 'utf8'))?.[1];
+      if (!gitdir) return d;
+      const own = resolve(d, gitdir);
+      const common = resolve(own, (await readFile(join(own, 'commondir'), 'utf8')).trim());
+      return basename(common) === '.git' ? dirname(common) : d;
+    } catch { return d; } // no commondir: a submodule or a repository of its own — its folder
+  }
+  return resolve(dir);
+}
+
 async function memoryOf(top, files) {
-  const path = join(claudeDir(), 'projects', top.replace(/[^A-Za-z0-9-]/g, '-'), 'memory', 'MEMORY.md');
+  const path = join(claudeDir(), 'projects', (await memoryHome(top)).replace(/[^A-Za-z0-9-]/g, '-'), 'memory', 'MEMORY.md');
   const got = await readMemory(path);
   if (!got || got.skipped) return;
   let text = got.text.split('\n').slice(0, MEMORY_LINES).join('\n');
