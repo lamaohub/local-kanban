@@ -12,6 +12,7 @@ import { mountChat } from './chat.js';
 import { getSetting, setClaudeView } from './settings.js';
 import { holdUntil, reprinted } from './term-reprint.js';
 import { localStore } from './store.js';
+import { renderNow } from './now.js';
 
 const POLL_MS = 1000;
 const WORKING = new Set(['prep', 'doing', 'deploy']);
@@ -271,11 +272,17 @@ async function closeColumn(c) {
     if (refusalText(e).gone) { sayRefused(e, c.key); return; }
     if (e?.status !== 404) { styledAlert(refusalLine('Could not stop Claude', e, tr)); return; } // 404: no terminal any more
   }
+  if (c.ended) {
+    try { await api('DELETE', `/api/now/${seg(c.id)}`, undefined, { quiet: true }); } catch (e) {
+      styledAlert(refusalLine('Could not take the terminal off', e, tr)); return;
+    }
+  }
   closed.set(c.id, Date.now());
   drafts.delete(c.id);
   drop(c);
   cols.delete(c.id);
   if (!cols.size) stop();
+  if (c.ended) renderNow();
 }
 
 /** The runs whose column is not closed from the column a moment ago (the server sees it a few seconds later). */

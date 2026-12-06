@@ -27,6 +27,7 @@ import { taskFolder } from '../worktrees.js';
 import { markSessionProfile, mcpArgs, profileById, profileFor, settingsFile } from '../profiles.js';
 import { attemptOf, resumeFolder } from '../attempts.js';
 import { continuedByPerson } from '../auto-resume.js';
+import { undismissRun } from '../claude-now.js';
 
 export const ONBOARDING_VERSION = 5;
 
@@ -742,6 +743,7 @@ export default async function systemRoutes(app) {
     }
     markBoardSession(sid);
     if (b.adopt !== ADOPT_TOKEN) continuedByPerson(sid); // the person's own Continue lifts their Stop
+    undismissRun(sid);
     markResumed(sid); // «starting» on its cards until Claude Code puts it into its registry
     liveTick();
     emit('session.chat', { session: sid });

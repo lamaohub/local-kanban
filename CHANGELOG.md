@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.34]
+
+### Fixed
+
+- ✕ on a column of «Broken terminals» takes it off for good. Its terminal was gone already, and a run still holding a task in work came back a minute later; now the board remembers the ✕ until that session runs again. The run stays in the list, and «Continue» on its card works as before.
+
 ## [2.0.0-beta.33]
 
 ### Added

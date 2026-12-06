@@ -215,6 +215,7 @@ test('the ✕ of a column asks before it stops a live Claude, and closes an ende
     styledConfirm: async (msg) => { asked.push(msg); return answer; },
     api: async (method, path) => { calls.push(`${method} ${path}`); },
     refusalText: () => ({}), sayRefused() {}, styledAlert() {}, refusalLine: () => '',
+    renderNow() { calls.push('render'); },
   };
   vm.runInNewContext(`${strip('now-terms.js')}\nthis.closeColumn = closeColumn; this.cols = cols;`, box);
   const column = (ended) => { const c = { id: `s${box.cols.size}`, key: 'CK-1', ended, el: { remove() { c.removed = true; } } }; box.cols.set(c.id, c); return c; };
@@ -231,6 +232,7 @@ test('the ✕ of a column asks before it stops a live Claude, and closes an ende
   await box.closeColumn(ended);
   assert.equal(asked.length, 2, 'a Claude that has ended is asked about');
   assert.equal(ended.removed, true);
+  assert.deepEqual(calls.slice(1), [`DELETE /api/tasks/CK-1/terminal`, `DELETE /api/now/${ended.id}`, 'render'], 'the ✕ of a broken column is not kept by the server, or the section is not drawn anew');
   assert.match(strip('now-terms.js'), /c\.live = live;\s*c\.ended = !live;/, 'the column does not learn whether its Claude has ended from the look');
 });
 

@@ -1,5 +1,5 @@
 
-import { db } from './db.js';
+import { db, kvGet, kvSet } from './db.js';
 import { boardPaneEnded, boardPaneGone, currentBackground, currentBoardDead, currentBoardLive, currentLimited, currentOver, readRegistry, screenState, waitsPastTasks, worksPastTasks } from './claude-live.js';
 import { sessionEvents, sessionWindows } from './work-feed.js';
 import { WAIT_MAX_H, freshLaunchSessions, isBoardSession, waitingLaunches } from './claude-sessions.js';
@@ -108,13 +108,36 @@ export async function activeBoardSessions(isAlive, registryOf = () => readRegist
 /** The board's sessions, not among `active`, whose terminal stands with its Claude stopped from outside and whose tasks
     wait on the person: Set sid. */
 export async function parkedBoardSessions(active = new Map(), paneOf = undefined) {
-  const sids = [...currentBoardDead()].filter((sid) => !active.has(sid));
+  const dismissed = dismissedMap();
+  const sids = [...currentBoardDead()].filter((sid) => !active.has(sid) && !(sid in dismissed));
   const out = new Set();
   if (!sids.length) return out;
   for (const { session_id: sid } of db.prepare(WAITS_ON_PERSON).all(JSON.stringify(sids))) {
     if ((await boardPaneEnded(sid, paneOf))?.interrupted) out.add(sid);
   }
   return out;
+}
+
+const DISMISSED_KEY = 'now.dismissed';
+const DISMISS_FORGET_MS = 30 * 24 * 3600_000;
+function dismissedMap(now = Date.now()) {
+  let map = {};
+  try { map = JSON.parse(kvGet(DISMISSED_KEY) || '{}') || {}; } catch { /* starts anew */ }
+  for (const [sid, at] of Object.entries(map)) if (!(now - at < DISMISS_FORGET_MS)) delete map[sid];
+  return map;
+}
+/** The person took the broken run of `sid` off «Broken terminals» (✕ on its column). */
+export function dismissRun(sid, now = Date.now()) {
+  const map = dismissedMap(now);
+  map[sid] = now;
+  kvSet(DISMISSED_KEY, JSON.stringify(map));
+}
+/** The run of `sid` is back (its Claude alive, the person's Continue): a later break shows again. */
+export function undismissRun(sid) {
+  const map = dismissedMap();
+  if (!(sid in map)) return;
+  delete map[sid];
+  kvSet(DISMISSED_KEY, JSON.stringify(map));
 }
 
 export async function nowRuns(isAlive, paneOf = undefined, ownWork = waitsOwnWork) { // paneOf: boardPaneGone's own default when not given
@@ -137,6 +160,7 @@ export async function nowRuns(isAlive, paneOf = undefined, ownWork = waitsOwnWor
     into.get(k).push(r);
   }
   const registry = bySession.size ? await registryOf() : new Map();
+  const dismissed = bySession.size ? dismissedMap() : {};
   const fresh = bySession.size ? freshLaunchSessions() : new Set();
   const runs = [];
   for (const [sid, list] of bySession) {
@@ -154,7 +178,8 @@ export async function nowRuns(isAlive, paneOf = undefined, ownWork = waitsOwnWor
     const board = isBoardSession(sid);
     // outside, the run stays in sight with its screen, not folded among the ones nobody leads (the owner's choice); one
     const ended = claude === 'gone' && board ? await boardPaneEnded(sid, paneOf) : null;
-    runs.push({ ...runShape({ session: sid, claude, since: entry?.since ?? null, focus, rows: list, stale: claude === 'gone' && !ended?.interrupted }), ...(hit ? { resets: hit.resets } : {}), ...(bg ? { background: true } : {}), ...(board ? { board: true } : {}), ...(ended ? { ended } : {}) });
+    const off = sid in dismissed && (claude === 'gone' ? Boolean(ended) : (undismissRun(sid), false));
+    runs.push({ ...runShape({ session: sid, claude, since: entry?.since ?? null, focus, rows: list, stale: claude === 'gone' && !ended?.interrupted }), ...(hit ? { resets: hit.resets } : {}), ...(bg ? { background: true } : {}), ...(board ? { board: true } : {}), ...(ended ? { ended } : {}), ...(off ? { dismissed: true } : {}) });
   }
   for (const [k, list] of loose) {
     const lost = k.endsWith(' lost');

@@ -19,7 +19,7 @@ import { taskFeed } from '../work-feed.js';
 import { sessionContext, taskUsage } from '../claude-usage.js';
 import { resumeAdvice } from '../resume-advice.js';
 import { currentWorkProjects, liveTasks, terminalQuestions } from '../claude-live.js';
-import { activeBoardSessions, doneRuns, nowRuns, parkedBoardSessions } from '../claude-now.js';
+import { activeBoardSessions, dismissRun, doneRuns, nowRuns, parkedBoardSessions } from '../claude-now.js';
 import { closeFinishedTerminals, taskTerminal } from '../phantom.js';
 import { CHECK_LABEL, OPEN_CHECK, isCheck, leadCheck, openCheck, secondCheck } from '../review-check.js';
 import { treePrint, turnCommits } from '../tree-print.js';
@@ -718,6 +718,12 @@ export default async function taskRoutes(app) {
   app.get('/api/live', async () => ({ tasks: await liveTasks(), questions: await terminalQuestions(), projects: currentWorkProjects() }));
 
   app.get('/api/now', async () => nowRuns());
+  app.delete('/api/now/:session', async (req, reply) => {
+    const sid = String(req.params.session || '');
+    if (!SESSION_ID_RE.test(sid)) return reply.code(400).send({ error: 'not a session id', field: 'session' });
+    dismissRun(sid);
+    return { ok: true, session: sid };
+  });
 
   app.get('/api/done', async () => {
     const active = await activeBoardSessions();

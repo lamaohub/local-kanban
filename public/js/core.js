@@ -1702,6 +1702,7 @@ const I18N_RU = {
   'Not running': 'Не запущен',
   'Stop Claude? What it is doing now stops at once.': 'Остановить Claude? То, что он сейчас делает, прервётся сразу.',
   'Could not stop Claude': 'Не удалось остановить Claude',
+  'Could not take the terminal off': 'Не удалось убрать терминал',
   Stop: 'Остановить',
   'Could not type into the terminal': 'Не удалось напечатать в терминал',
   'Answer Claude… (↵ sends, ⇧↵ — new line)': 'Ответить Claude… (↵ отправить, ⇧↵ — новая строка)',

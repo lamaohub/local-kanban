@@ -19,9 +19,8 @@ const VIEWS = ['list', 'terms', 'broken'];
 let view = onPhone() ? PHONE_NOW_VIEW : 'list';
 try { const v = localStore.getItem(VIEW_KEY); if (VIEWS.includes(v)) view = v; } catch { /* private mode: the default */ }
 
-/** The runs a view of columns shows: 'terms' — the live ones, 'broken' — the ones with `ended`. */
 export function runsOf(v, runs) {
-  return v === 'broken' ? runs.filter((r) => r.ended) : runs.filter((r) => !r.stale && !r.ended);
+  return v === 'broken' ? runs.filter((r) => r.ended && !r.dismissed) : runs.filter((r) => !r.stale && !r.ended);
 }
 
 /** A progress ring: the share of a full circle, drawn from the top clockwise. */
