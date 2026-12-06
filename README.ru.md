@@ -342,6 +342,7 @@ npm run update   # git pull + npm install + pm2 restart (если примени
 | `KB_SKILLS_EXTRA` | — | дополнительные корни скиллов через `:` |
 | `KB_GH_BIN` | — | путь к `gh`, если он лежит не в обычном месте (Homebrew, `/usr/bin`, `~/.local/bin`) |
 | `KB_CLAUDE_DIR` | `$CLAUDE_CONFIG_DIR`, иначе `~/.claude` | каталог Claude Code: доска читает там сессии, переписки и скиллы, а `local-kanban hooks` и «Настройки → Claude Code» пишут его `settings.json`; важнее `CLAUDE_CONFIG_DIR` |
+| `KB_CLAUDE_MANAGED_DIR` | `/Library/Application Support/ClaudeCode` (macOS), `/etc/claude-code` (Linux) | где лежат управляемые настройки Claude Code; «Здоровье» читает там `autoMemoryDirectory` и `autoMemoryEnabled`, только читает |
 
 Старые имена `PANEL_URL` и `PANEL_INFO` (без префикса) продолжают работать как запасные.
 

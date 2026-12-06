@@ -8,6 +8,14 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.35]
+
+### Fixed
+
+- The ⋯ menu of a chat in a task card is no longer cut across by the card's tabs when the chat is short.
+- The context window in ⋯ shows up in a menu opened before Claude's first answer, as soon as that answer comes, instead of after ⋯ is opened again.
+- Health → Instructions finds a project's auto memory where Claude Code itself does in the rare cases too: a worktree of a bare repository or of a submodule, a worktree moved without `git worktree repair`, a folder reached through a symbolic link, a path longer than 200 characters, and `autoMemoryDirectory` or `autoMemoryEnabled: false` in the settings. Each file that loads at the start is counted without its last line break, as it reaches the session.
+
 ## [2.0.0-beta.34]
 
 ### Fixed

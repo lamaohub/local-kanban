@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, parse, posix, relative, resolve } from 'node:path';
-import { claudeDir, expandPath } from './config.js';
+import { basename, dirname, isAbsolute, join, normalize, parse, posix, relative, resolve } from 'node:path';
+import { claudeDir, claudeManagedDir, expandPath } from './config.js';
 import { bin } from './bin-path.js';
 
 export const NORMS = { lines: 200, file_chars: 40000, total_chars: 120000 };
@@ -13,6 +13,9 @@ const NESTED_DIRS_MAX = 4000; // a folder of a project is walked no further than
 const NOT_PROJECT_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'vendor', 'target', '.venv', 'venv', '__pycache__', '.next', '.nuxt', '.cache', 'coverage', '.claude']);
 
 const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
+// A file that loads at the start reaches the session without its last line break (checked against the transcripts:
+// 7568 characters on the disk, 7567 in the session); a file loaded on demand keeps it.
+const loaded = (text) => (text.endsWith('\n') ? text.slice(0, -1) : text);
 
 /** The paths a memory file imports: `@path` outside code spans and fenced blocks, `\ ` for a space (the docs). */
 export function importsOf(text) {
@@ -60,7 +63,7 @@ async function measure(path, kind, seen, out, { from = null, hop = 0 } = {}) {
   const got = await readMemory(real);
   if (!got) return;
   seen.add(real);
-  out.push({ path: shown(path), kind, chars: got.text.length, lines: lineCount(got.text), ...(from ? { from: shown(from) } : {}), ...(got.skipped ? { skipped: true } : {}) });
+  out.push({ path: shown(path), kind, chars: loaded(got.text).length, lines: lineCount(got.text), ...(from ? { from: shown(from) } : {}), ...(got.skipped ? { skipped: true } : {}) });
   if (hop >= IMPORT_HOPS) return;
   for (const ref of importsOf(got.text)) {
     const target = ref.startsWith('~/') ? expandPath(ref) : isAbsolute(ref) ? ref : resolve(dirname(path), ref);
@@ -121,42 +124,122 @@ async function nestedOf(root, seen) {
 }
 
 /* The auto memory of the project — Claude Code loads the first 200 lines or 25 KB of its MEMORY.md, whichever is less
-   (the docs, «Auto memory»); only that part is counted. Its folder is the path of the git repository's root with every
-   other sign a `-` — one memory for every subfolder and worktree of a repository (the docs: «all worktrees and
-   subdirectories within the same repo share one auto memory directory»; the transcripts agree: a session in a subfolder
-   of a monorepo, or in a worktree of it, loads the MEMORY.md of the monorepo's root). Outside git — the folder itself. */
+   (the docs, «Auto memory»); only that part is counted. Where it lives is read from Claude Code itself (2.1.337):
+   - `autoMemoryEnabled: false` or `CLAUDE_CODE_DISABLE_AUTO_MEMORY` in the `env` of the settings — no memory (the variable
+     set to a false value turns it on whatever the settings say);
+   - `autoMemoryDirectory` of the first of the managed, local, project and user settings that sets one — that folder
+     (the project's shared settings count once the folder is trusted, which a folder Claude works in is; the text of the
+     setting in Claude Code's own schema says they never do, its code reads them);
+     (`~/` is the home folder); a value that is not an absolute path makes Claude Code fall back to the default, not to
+     the next settings file;
+   - otherwise `<Claude folder>/projects/<name>/memory`, the name being `memoryHome` with every sign but a Latin letter
+     or a digit a `-`, cut to 200 with a hash of the whole path after it (`memoryFolderName`). */
 const MEMORY_LINES = 200;
 const MEMORY_BYTES = 25 * 1024;
+const NAME_MAX = 200;
 
-/** The folder whose path names the auto memory of a session started in `dir`: the nearest folder with `.git` above it;
-    when that `.git` is a file (a worktree), the working folder of the repository it belongs to. Read from the disk, git
-    is not run. */
+/** The folder whose path names the auto memory of a session started in `dir`, found as Claude Code finds it:
+    from the real path of the folder (a session's working folder never goes through a symbolic link), the nearest
+    folder above with a `.git` (a folder or a file); a `.git` file of a worktree leads to its repository only when the
+    worktree is the one that repository knows — `commondir` next to the `gitdir` it names, that `gitdir` under the
+    repository's `worktrees/`, and its own `gitdir` file leading back to this `.git` (a worktree moved without
+    `git worktree repair` keeps its own folder). The repository is the folder holding its `.git`; a repository without
+    one — bare, or a submodule's under `.git/modules/` — is its git folder itself. Outside git — the folder. Read from
+    the disk, git is not run. */
 export async function memoryHome(dir) {
-  const dirs = chain(dir).reverse();
-  for (const d of dirs) {
-    const dot = join(d, '.git');
-    let st;
-    try { st = await stat(dot); } catch { continue; }
-    if (st.isDirectory()) return d;
-    try {
-      const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dot, 'utf8'))?.[1];
-      if (!gitdir) return d;
-      const own = resolve(d, gitdir);
-      const common = resolve(own, (await readFile(join(own, 'commondir'), 'utf8')).trim());
-      return basename(common) === '.git' ? dirname(common) : d;
-    } catch { return d; } // no commondir: a submodule or a repository of its own — its folder
+  let start;
+  try { start = await realpath(dir); } catch { start = resolve(dir); }
+  for (const d of chain(start).reverse()) {
+    if (!await isGitEntry(join(d, '.git'))) continue;
+    return (await worktreeHome(d)).normalize('NFC');
   }
-  return resolve(dir);
+  return start.normalize('NFC');
+}
+
+const isGitEntry = async (p) => { try { const s = await stat(p); return s.isDirectory() || s.isFile(); } catch { return false; } };
+const firstLine = async (p) => (await readFile(p, 'utf8')).trim();
+
+async function worktreeHome(root) {
+  try {
+    const dot = join(root, '.git');
+    if (!(await stat(dot)).isFile()) return root;
+    const text = await firstLine(dot);
+    if (!text.startsWith('gitdir:')) return root;
+    const own = resolve(root, text.slice(7).trim());
+    const common = resolve(own, await firstLine(join(own, 'commondir')));
+    if (dirname(own) !== join(common, 'worktrees')) return root;
+    const back = resolve(own, await firstLine(join(own, 'gitdir')));
+    if (await realpath(back) !== join(await realpath(root), '.git')) return root;
+    if (basename(common) !== '.git') return await isGitEntry(join(common, '.git')) ? root : common;
+    return dirname(common);
+  } catch { return root; } // no commondir: a submodule or a repository of its own — its folder
+}
+
+/** The name of the memory's folder under `projects/`: Claude Code's own rule, its hash too (31 × h + code, 32 bits). */
+export function memoryFolderName(path) {
+  const name = path.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length <= NAME_MAX) return name;
+  let h = 0;
+  for (let i = 0; i < path.length; i++) h = ((h << 5) - h + path.charCodeAt(i)) | 0;
+  return `${name.slice(0, NAME_MAX)}-${Math.abs(h).toString(36)}`;
+}
+
+async function readJson(path) {
+  try { const v = JSON.parse(await readFile(path, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+}
+
+/** The settings files that may say where the memory is, the strongest first: managed (the file, then its drop-ins —
+    the later one wins), the project's local and shared ones, the person's. */
+async function memorySettings(top) {
+  const managed = claudeManagedDir();
+  let drops = [];
+  try { drops = (await readdir(join(managed, 'managed-settings.d'))).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort(); } catch {}
+  const policy = [await readJson(join(managed, 'managed-settings.json')), ...await Promise.all(drops.map((n) => readJson(join(managed, 'managed-settings.d', n))))]
+    .filter(Boolean).reverse();
+  const rest = await Promise.all([join(top, '.claude', 'settings.local.json'), join(top, '.claude', 'settings.json'), join(claudeDir(), 'settings.json')].map(readJson));
+  return [...policy, ...rest.filter(Boolean)];
+}
+
+const TRUE_WORDS = new Set(['1', 'true', 'yes', 'on']);
+const FALSE_WORDS = new Set(['0', 'false', 'no', 'off']);
+
+/** Where a session started in `top` keeps its MEMORY.md, or null when the memory is off. */
+export async function memoryFile(top) {
+  const sets = await memorySettings(top);
+  const off = sets.map((s) => s.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).find((v) => v !== undefined);
+  const word = off === undefined ? '' : String(off).trim().toLowerCase();
+  if (TRUE_WORDS.has(word)) return null;
+  if (!FALSE_WORDS.has(word) && sets.map((s) => s.autoMemoryEnabled).find((v) => v !== undefined) === false) return null;
+  const own = memoryDirOf(sets.map((s) => s.autoMemoryDirectory).find((v) => v != null));
+  if (own) return join(own, 'MEMORY.md');
+  return join(claudeDir(), 'projects', memoryFolderName(await memoryHome(top)), 'memory', 'MEMORY.md');
+}
+
+/** `autoMemoryDirectory` as Claude Code takes it, or undefined when it does not. */
+export function memoryDirOf(value) {
+  if (typeof value !== 'string' || !value) return undefined;
+  let p = value;
+  if (p.startsWith('~/')) {
+    const rest = normalize(p.slice(2) || '.');
+    if (rest === '.' || rest === '..' || rest.startsWith('../')) return undefined;
+    p = join(homedir(), p.slice(2));
+  }
+  p = normalize(p).replace(/\/+$/, '');
+  if (!isAbsolute(p) || p.length < 3 || p.includes('\0')) return undefined;
+  return p.normalize('NFC');
 }
 
 async function memoryOf(top, files) {
-  const path = join(claudeDir(), 'projects', (await memoryHome(top)).replace(/[^A-Za-z0-9-]/g, '-'), 'memory', 'MEMORY.md');
+  const path = await memoryFile(top);
+  if (!path) return;
   const got = await readMemory(path);
   if (!got || got.skipped) return;
   let text = got.text.split('\n').slice(0, MEMORY_LINES).join('\n');
   const bytes = Buffer.from(text);
   if (bytes.length > MEMORY_BYTES) text = bytes.subarray(0, MEMORY_BYTES).toString('utf8').replace(/\uFFFD$/, '');
-  files.push({ path: shown(path), kind: 'memory', chars: text.length, lines: lineCount(text), ...(text.length < got.text.length ? { cut: got.text.length } : {}) });
+  text = loaded(text);
+  const cut = text.length < loaded(got.text).length; // 200 lines with the last line break are whole
+  files.push({ path: shown(path), kind: 'memory', chars: text.length, lines: lineCount(text), ...(cut ? { cut: got.text.length } : {}) });
 }
 
 const sum = (files, k) => files.reduce((n, f) => n + f[k], 0);

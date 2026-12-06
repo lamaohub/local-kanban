@@ -1375,15 +1375,16 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     }, land);
   }
   function paintTools(d) {
-    // runs before that is declared)
-    const ctxWas = moreBtn?.getAttribute?.('aria-expanded') === 'true' && menu?.querySelector?.('.chat-ctx');
-    if (ctxWas) {
+    // runs before that is declared). Its own list has no «back» row; one opened before the first answer gets the meter
+    const onMore = moreBtn?.getAttribute?.('aria-expanded') === 'true' && menu && !menu.querySelector?.('.chat-mi-back');
+    if (onMore) {
+      const ctxWas = menu.querySelector?.('.chat-ctx');
       const fresh = contextHTML(d || {});
-      if (!fresh) { ctxWas.nextElementSibling?.remove(); ctxWas.remove(); } else {
+      if (ctxWas && !fresh) { ctxWas.nextElementSibling?.remove(); ctxWas.remove(); } else if (ctxWas) {
         const t = document.createElement('div');
         t.innerHTML = fresh;
         ctxWas.replaceWith(t.firstElementChild);
-      }
+      } else if (fresh) menu.insertAdjacentHTML?.('afterbegin', fresh);
     }
     const label = modelLabel(shownModel(d));
     if (modelBtn) {

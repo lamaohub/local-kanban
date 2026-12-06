@@ -1736,6 +1736,9 @@ html[data-design="v3"] .now-col.col-full { /* v3: .panel rounds and frames it ot
   position: sticky; bottom: -14px; z-index: 3; margin: 0 -4px -14px; padding: 8px 4px 14px; background: var(--panel);
 }
 html[data-design="v3"] #work .chat-dock { bottom: -16px; margin-bottom: -16px; padding-bottom: 16px; background: var(--side); }
+/* the dock is a stacking context of its own (sticky, z 3): the menu over the field cannot rise past it, and in a short
+   card the sticky tabs (6) and head (7) cut through the open menu. While a menu is open the dock stands over both */
+#work .chat-dock:has(.chat-menu:not(.hidden)) { z-index: 8; }
 .chat-form { position: relative; display: block; margin: 0; }
 .comment-form > .term-to-chat, .comment-form > .form-attach, .term-other > .term-to-chat { background: none; border-color: transparent; color: var(--muted); }
 .comment-form > .term-to-chat:hover, .comment-form > .form-attach:hover:not(:disabled), .term-other > .term-to-chat:hover { background: var(--hover); color: var(--text); }

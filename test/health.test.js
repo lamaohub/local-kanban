@@ -2,12 +2,12 @@
 // the part of the auto memory that loads; the person's own files apart, CLAUDE.md of subfolders apart.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { bin as fullPath } from '../src/bin-path.js';
 import { join } from 'node:path';
-import { importsOf, ruleIsScoped, everywhere, memoryHome, projectHealth, healthView, NORMS, WALK_AT_ONCE } from '../src/health.js';
+import { importsOf, ruleIsScoped, everywhere, memoryHome, memoryFile, memoryFolderName, memoryDirOf, projectHealth, healthView, NORMS, WALK_AT_ONCE } from '../src/health.js';
 import { fileState, healthGroups, healthCounts, startTotal, walkBarHTML, walkPct } from '../public/js/health-rules.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'kb-health-')));
@@ -15,6 +15,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 const put = (rel, text) => { const p = join(root, rel); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, text); return p; };
 const claude = join(root, 'claude');
 process.env.KB_CLAUDE_DIR = claude;
+process.env.KB_CLAUDE_MANAGED_DIR = join(root, 'managed'); // the machine's own managed settings stay out
 
 test('imports are the @paths outside code spans and fenced blocks, with \\ for a space', () => {
   const text = 'See @docs/a.md and @~/b.md.\n`@not/this` either\n```\n@nor/this\n```\nand @Design\\ Docs/c.md\nmail a@b.c';
@@ -38,10 +39,10 @@ test('a project is measured as a session started in its folder reads it', async 
   put(`claude/projects/${join(root, 'work/proj').replace(/[^A-Za-z0-9-]/g, '-')}/memory/MEMORY.md`, `${'- note\n'.repeat(300)}`);
 
   const user = await everywhere();
-  assert.deepEqual(user.files.map((f) => [f.kind, f.chars]), [['user', 15], ['import', 10]], 'the person\'s CLAUDE.md and what it imports');
+  assert.deepEqual(user.files.map((f) => [f.kind, f.chars]), [['user', 14], ['import', 10]], 'the person\'s CLAUDE.md and what it imports, each without its last line break');
   const p = await projectHealth(join(root, 'work/proj'), user.seen);
   assert.deepEqual(p.files.map((f) => f.kind), ['parent', 'main', 'import', 'local', 'rule', 'memory']);
-  assert.deepEqual(p.main, { path: 'CLAUDE.md', chars: 1276, lines: 252 });
+  assert.deepEqual(p.main, { path: 'CLAUDE.md', chars: 1275, lines: 252 });
   assert.equal(p.files.find((f) => f.kind === 'memory').lines, 200, 'only the first 200 lines of the auto memory load');
   assert.deepEqual(p.nested.map((f) => [f.kind, f.path]), [['scoped', '.claude/rules/scoped.md'], ['nested', 'src/CLAUDE.md']],
     'a subfolder\'s CLAUDE.md and a rule with paths: are apart, the bigger first; node_modules is not walked');
@@ -65,8 +66,97 @@ test('CK-1113: the auto memory is the repository\'s — for a project in a subfo
   assert.equal(await memoryHome(join(root, 'work/proj')), join(root, 'work/proj'), 'outside git — the folder itself');
   for (const dir of [join(repo, 'sub'), join(repo, '.claude/worktrees/k-1/sub')]) {
     const p = await projectHealth(dir, new Set());
-    assert.equal(p.files.find((f) => f.kind === 'memory')?.chars, '- the repository\'s note\n'.length, dir);
+    assert.equal(p.files.find((f) => f.kind === 'memory')?.chars, '- the repository\'s note'.length, dir);
   }
+});
+
+test('CK-1121: the memory\'s folder in the rare layouts of git, as Claude Code 2.1.337 finds it', async () => {
+  const git = (cwd, ...args) => execFileSync(fullPath('git'), ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...args],
+    { cwd, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', HOME: root } });
+  const repo = (rel) => { put(`${rel}/f.txt`, 'f\n'); const d = join(root, rel); git(d, 'init', '-q', '-b', 'main'); git(d, 'add', '.'); git(d, 'commit', '-qm', 'one'); return d; };
+  const outer = repo('rare/outer');
+  const inner = repo('rare/outer/inner');
+  assert.equal(await memoryHome(join(inner, 'x')), inner, 'a repository inside a repository — the nearest .git wins');
+
+  const lib = repo('rare/lib');
+  git(outer, 'submodule', 'add', '-q', lib, 'mod');
+  assert.equal(await memoryHome(join(outer, 'mod')), join(outer, 'mod'), 'a submodule (its git folder has no commondir) — its own folder');
+  git(join(outer, 'mod'), 'worktree', 'add', '-q', join(root, 'rare/mod-wt'), '-b', 'w');
+  assert.equal(await memoryHome(join(root, 'rare/mod-wt')), join(outer, '.git/modules/mod'), 'a worktree of a submodule — the submodule\'s git folder');
+
+  git(join(root, 'rare'), 'clone', '-q', '--bare', lib, 'lib.git');
+  git(join(root, 'rare/lib.git'), 'worktree', 'add', '-q', join(root, 'rare/bare-wt'), '-b', 'w');
+  assert.equal(await memoryHome(join(root, 'rare/bare-wt')), join(root, 'rare/lib.git'), 'a worktree of a bare repository — the bare repository');
+
+  git(lib, 'worktree', 'add', '-q', join(root, 'rare/rel-wt'), '-b', 'r');
+  put('rare/rel-wt/.git', 'gitdir: ../lib/.git/worktrees/rel-wt\n'); // as git 2.48+ writes it with --relative-paths
+  assert.equal(await memoryHome(join(root, 'rare/rel-wt')), lib, 'a relative gitdir is read from the worktree, not from the board\'s own folder');
+
+  git(lib, 'worktree', 'add', '-q', join(root, 'rare/old-wt'), '-b', 'm');
+  renameSync(join(root, 'rare/old-wt'), join(root, 'rare/moved-wt'));
+  assert.equal(await memoryHome(join(root, 'rare/moved-wt')), join(root, 'rare/moved-wt'), 'a worktree moved without git worktree repair — its own folder');
+
+  put('rare/odd/.git', 'gitdir: ../odd-git\n'); // made by hand: its git folder is not under the repository's worktrees/
+  put('rare/odd-git/commondir', `${join(lib, '.git')}\n`);
+  put('rare/odd-git/gitdir', `${join(root, 'rare/odd/.git')}\n`);
+  assert.equal(await memoryHome(join(root, 'rare/odd')), join(root, 'rare/odd'), 'a git folder outside the repository\'s worktrees/ — its own folder');
+
+  symlinkSync(join(lib, 'sub'), join(root, 'rare/link'));
+  put('rare/lib/sub/a.txt', 'a\n');
+  assert.equal(await memoryHome(join(root, 'rare/link')), lib, 'a folder reached through a symbolic link — its real path');
+
+  const long = join(root, 'rare', 'l'.repeat(120), 'm'.repeat(120));
+  mkdirSync(long, { recursive: true });
+  const name = memoryFolderName(long);
+  assert.equal(name.length > 200 && name.slice(0, 200), long.replace(/[^a-zA-Z0-9]/g, '-').slice(0, 200), 'a long path is cut to 200');
+  // the value Claude Code 2.1.337's own OW() gives for this path, run from its binary
+  assert.equal(memoryFolderName(`/${'a'.repeat(250)}`), `-${'a'.repeat(199)}-feo44x`, 'with Claude Code\'s own hash of the whole path');
+  assert.equal(memoryFolderName('/srv/my.proj_1'), '-srv-my-proj-1');
+  put(`claude/projects/${name}/memory/MEMORY.md`, '- long\n');
+  assert.equal((await projectHealth(long, new Set())).files.find((f) => f.kind === 'memory')?.chars, '- long'.length);
+});
+
+test('CK-1121: autoMemoryDirectory and autoMemoryEnabled of the settings decide where the memory is, or that there is none', async () => {
+  const proj = join(root, 'set/proj');
+  mkdirSync(proj, { recursive: true });
+  const at = (rel) => join(root, rel);
+  const settings = (rel, value) => put(rel, JSON.stringify(value));
+  const clear = () => ['claude/settings.json', 'set/proj/.claude', 'managed'].forEach((r) => rmSync(at(r), { recursive: true, force: true }));
+  try {
+    assert.equal(await memoryFile(proj), join(claude, 'projects', memoryFolderName(proj), 'memory', 'MEMORY.md'), 'nothing set — the default');
+    settings('claude/settings.json', { autoMemoryDirectory: at('mine') });
+    assert.equal(await memoryFile(proj), join(at('mine'), 'MEMORY.md'), 'the person\'s folder');
+    settings('set/proj/.claude/settings.json', { autoMemoryDirectory: at('shared') });
+    assert.equal(await memoryFile(proj), join(at('shared'), 'MEMORY.md'), 'the project\'s settings over the person\'s');
+    settings('set/proj/.claude/settings.local.json', { autoMemoryDirectory: 'relative/dir' });
+    assert.equal(await memoryFile(proj), join(claude, 'projects', memoryFolderName(proj), 'memory', 'MEMORY.md'),
+      'a value Claude Code does not take is the default, not the next file');
+    settings('managed/managed-settings.json', { autoMemoryDirectory: at('policy') });
+    settings('managed/managed-settings.d/20-later.json', { autoMemoryDirectory: at('drop-in') });
+    assert.equal(await memoryFile(proj), join(at('drop-in'), 'MEMORY.md'), 'managed settings over all, the later drop-in over the file');
+    put('drop-in/MEMORY.md', '- from the policy\n');
+    assert.equal((await projectHealth(proj, new Set())).files.find((f) => f.kind === 'memory')?.chars, '- from the policy'.length);
+    put('drop-in/MEMORY.md', '- n\n'.repeat(200));
+    const whole = (await projectHealth(proj, new Set())).files.find((f) => f.kind === 'memory');
+    assert.deepEqual([whole.lines, whole.cut], [200, undefined], '200 lines with the last line break load whole');
+    put('drop-in/MEMORY.md', '- n\n'.repeat(201));
+    assert.equal((await projectHealth(proj, new Set())).files.find((f) => f.kind === 'memory').cut, 201 * 4, 'the 201st line is cut');
+
+    clear();
+    settings('claude/settings.json', { autoMemoryEnabled: false });
+    assert.equal(await memoryFile(proj), null, 'auto memory off');
+    settings('set/proj/.claude/settings.local.json', { autoMemoryEnabled: true });
+    assert.notEqual(await memoryFile(proj), null, 'the project\'s local settings turn it back on');
+    settings('set/proj/.claude/settings.json', { env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } });
+    assert.equal(await memoryFile(proj), null, 'the variable in the env of the settings turns it off');
+    settings('claude/settings.json', { autoMemoryEnabled: false });
+    settings('set/proj/.claude/settings.local.json', { env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } });
+    assert.notEqual(await memoryFile(proj), null, 'set to a false value it turns the memory on over autoMemoryEnabled');
+  } finally { clear(); }
+
+  assert.equal(memoryDirOf('~/notes'), join(homedir(), 'notes'));
+  for (const bad of ['~/', '~/..', '~/../x', 'rel/x', '/a', 7, '']) assert.equal(memoryDirOf(bad), undefined, String(bad));
+  assert.equal(memoryDirOf('/srv/mem/'), '/srv/mem');
 });
 
 test('the answer: a project without a folder, with a missing folder, and the groups of the page', async () => {
@@ -81,7 +171,7 @@ test('the answer: a project without a folder, with a missing folder, and the gro
   assert.equal(b.folder, null);
   assert.equal(c.missing, true);
   assert.equal(a.main.lines, 252);
-  assert.equal(d.main.chars, 7);
+  assert.equal(d.main.chars, 6, 'parent\\n — the last line break does not reach the session');
   const g = healthGroups(v.projects, v.norms);
   assert.deepEqual(Array.from(g.own, (x) => x.slug), ['a', 'd'], 'the long one first');
   assert.deepEqual(Array.from(g.away, (x) => x.slug), ['b', 'c']);

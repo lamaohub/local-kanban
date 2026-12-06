@@ -359,6 +359,7 @@ command is just `… kb statusline --line`.
 | `KB_SKILLS_EXTRA` | — | extra skill root directories, `:`-separated |
 | `KB_GH_BIN` | — | path to the `gh` binary when it is not in a usual place (Homebrew, `/usr/bin`, `~/.local/bin`) |
 | `KB_CLAUDE_DIR` | `$CLAUDE_CONFIG_DIR`, else `~/.claude` | the Claude Code folder: the board reads sessions, transcripts and skills there, and `local-kanban hooks` and Settings → Claude Code write its `settings.json`; wins over `CLAUDE_CONFIG_DIR` |
+| `KB_CLAUDE_MANAGED_DIR` | `/Library/Application Support/ClaudeCode` (macOS), `/etc/claude-code` (Linux) | where Claude Code's managed settings live; Health reads `autoMemoryDirectory` and `autoMemoryEnabled` there, only reads |
 
 The legacy names `PANEL_URL` and `PANEL_INFO` (without the prefix) still work as a fallback.
 

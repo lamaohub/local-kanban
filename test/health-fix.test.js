@@ -29,6 +29,7 @@ before(async () => {
   mkdirSync(join(tmp, 'work', 'bare'), { recursive: true });
   process.env.KB_DATA_DIR = join(tmp, 'data');
   process.env.KB_CLAUDE_DIR = claude;
+process.env.KB_CLAUDE_MANAGED_DIR = join(tmp, 'managed'); // the machine's own managed settings stay out
   clearClaudes();
   ({ db } = await import('../src/db.js'));
   const { ghState } = await import('../src/sync/worker.js');
@@ -55,7 +56,7 @@ test('«Fix» opens the task in To do with the docs and the sizes; pressed again
   const t = task(key);
   assert.equal(t.status, 'todo', 'the task waits in the backlog instead of being started');
   assert.match(t.description, /https:\/\/code\.claude\.com\/docs\/en\/memory/, 'the task does not point to the docs');
-  assert.match(t.description, /CLAUDE\.md: 1[\s ]750 .*250/, 'the task does not say how large the file is');
+  assert.match(t.description, /CLAUDE\.md: 1[\s ]749 .*250/, 'the task does not say how large the file is');
   const again = (await fix()).json();
   assert.deepEqual(again, { key, created: false }, 'a second press opened a second task');
 });

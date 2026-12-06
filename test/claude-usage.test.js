@@ -223,6 +223,7 @@ test('CK-1117: the context window of the chat menu — a share of the window, a 
   assert.deepEqual(contextMeter({ tokens: 250_000, window: 200_000 }, F), { pct: 125, bar: 100, text: '250k of 200k tokens' }, 'the number as it is, the bar full');
   assert.deepEqual(contextMeter({ tokens: 1500, window: null }, F), { pct: null, bar: null, text: '1.5k tokens' }, 'a model the table does not know: tokens only');
   assert.equal(contextMeter({ tokens: 1, window: null }, F).text, '1 token', 'a small count agrees with its word');
+  for (const window of ['x', -1, NaN, Infinity, '1000000']) assert.deepEqual(contextMeter({ tokens: 1500, window }, F), { pct: null, bar: null, text: '1.5k tokens' }, `a window ${String(window)} is not a number of tokens: no «NaN %» (acceptance of CK-1117)`);
   for (const none of [null, undefined, {}, { tokens: 0, window: 1e6 }]) assert.equal(contextMeter(none, F), null);
   const ru = contextMeter({ tokens: 54_304, window: 1_000_000 }, { ...F, gap: ' ', tr: (s) => `[${s}]`, plural: (n, one, many) => `[${n === 1 ? one : many}]` });
   assert.equal(ru.text, '54.3 [k] [of] 1 [M] [tokens]', 'every word through the board\'s dictionary');

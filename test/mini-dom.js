@@ -128,6 +128,7 @@ export class Element {
   get firstChild() { return this.childNodes[0] ?? null; }
   get firstElementChild() { return this.children[0] ?? null; }
   get nextSibling() { const s = this.parentNode?.childNodes; return s ? s[s.indexOf(this) + 1] ?? null : null; }
+  get nextElementSibling() { const s = this.parentNode?.children; return s ? s[s.indexOf(this) + 1] ?? null : null; }
   get isConnected() { return this === this.doc.root || Boolean(this.parentNode?.isConnected); }
   _take(n) { const i = this.childNodes.indexOf(n); if (i >= 0) this.childNodes.splice(i, 1); n.parentNode = null; }
   _put(n, i = this.childNodes.length) {
@@ -142,6 +143,25 @@ export class Element {
   insertBefore(n, at) { const i = at ? this.childNodes.indexOf(at) : -1; return this._put(n, i < 0 ? this.childNodes.length : i); }
   after(...ns) { const p = this.parentNode; if (!p) return; let i = p.childNodes.indexOf(this) + 1; for (const n of ns) { p._put(n, i); i += 1; } }
   remove() { this.parentNode?._take(this); }
+  // as the DOM: the nodes go before the first sibling after this one that is not among them (this one may be)
+  replaceWith(...ns) {
+    const p = this.parentNode; if (!p) return;
+    let next = this.nextSibling;
+    while (next && ns.includes(next)) next = next.nextSibling;
+    p._take(this);
+    for (let n of ns) {
+      if (typeof n === 'string') n = new Text(this.doc, n); else n.parentNode?._take(n);
+      p._put(n, next ? p.childNodes.indexOf(next) : p.childNodes.length);
+    }
+  }
+  // only the two places the page uses: before the first child and after the last
+  insertAdjacentHTML(where, html) {
+    const t = this.doc.createElement('template');
+    parseInto(t, String(html));
+    const ns = [...t.childNodes];
+    if (where === 'afterbegin') { let i = 0; for (const n of ns) { this._put(n, i); i += 1; } } else if (where === 'beforeend') this.append(...ns);
+    else throw new Error(`mini-dom: insertAdjacentHTML ${where} is not modelled`);
+  }
   contains(n) { for (let p = n; p; p = p.parentNode) if (p === this) return true; return false; }
 
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }

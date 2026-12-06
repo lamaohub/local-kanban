@@ -49,6 +49,11 @@ export const ghOwnerEnv = () => env('KB_GH_OWNER');
 export const ghRepoEnv = () => env('KB_GH_REPO');
 export const ghBinEnv = () => expandPath(env('KB_GH_BIN'));
 export const claudeDir = () => expandPath(env('KB_CLAUDE_DIR', 'CLAUDE_CONFIG_DIR')) || join(homedir(), '.claude');
+// The folder of Claude Code's managed settings (managed-settings.json and managed-settings.d/) — where
+// Claude Code itself looks on each system; the variable is for tests and unusual installs. Only read.
+export const claudeManagedDir = () => expandPath(env('KB_CLAUDE_MANAGED_DIR'))
+  || (process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode'
+    : process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code');
 export const claudeDirFrom = () => (env('KB_CLAUDE_DIR') ? 'KB_CLAUDE_DIR' : env('CLAUDE_CONFIG_DIR') ? 'CLAUDE_CONFIG_DIR' : 'default');
 // nothing of the board makes it: neither connecting (src/claude-setup.js) nor a skill written into it (src/skills.js)
 export const missingClaudeDir = () => {

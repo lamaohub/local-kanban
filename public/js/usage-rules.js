@@ -38,7 +38,7 @@ export function memoryText(ctx, f) {
 
 export function contextMeter(ctx, f) {
   if (!ctx || !Number.isFinite(ctx.tokens) || ctx.tokens <= 0) return null;
-  if (!ctx.window) return { pct: null, bar: null, text: tokensPhrase(ctx.tokens, f) };
+  if (!(Number.isFinite(ctx.window) && ctx.window > 0)) return { pct: null, bar: null, text: tokensPhrase(ctx.tokens, f) }; // a window not a number drew «NaN %»
   const pct = Math.round((100 * ctx.tokens) / ctx.window);
   return { pct, bar: Math.min(100, Math.max(2, pct)), text: `${tokensText(ctx.tokens, f)} ${f.tr('of')} ${tokensText(ctx.window, f)} ${f.plural(5, 'token', 'tokens')}` };
 }
