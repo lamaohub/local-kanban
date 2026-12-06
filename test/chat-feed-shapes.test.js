@@ -190,3 +190,27 @@ test('the chat names the model of the newest answer of the session, a helper\'s 
   c = await chatOf(user(1, 'Go') + answer(2, '<synthetic>'));
   assert.equal(c.model, null, 'the board\'s own synthetic line names a model');
 });
+
+test('CK-1117: the chat says how big the conversation was on the newest answer of the session, and the route its window', async () => {
+  const usage = { input_tokens: 4, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 4_300, output_tokens: 900 };
+  const answer = (s, model, u, extra = {}) => line({ type: 'assistant', timestamp: at(s), ...extra, message: { model, usage: u, content: [{ type: 'text', text: 'ok' }] } });
+  let c = await chatOf(user(1, 'Go') + answer(2, 'claude-opus-5-5', { ...usage, cache_read_input_tokens: 10 })
+    + answer(3, 'claude-opus-5-5', usage) + answer(4, 'claude-haiku-5-5', { input_tokens: 999_999 }, { isSidechain: true }));
+  assert.deepEqual(c.context, { tokens: 54_304, model: 'claude-opus-5-5' }, 'input, cache read and cache write of the newest answer, output aside, a helper\'s left out');
+  c = await chatOf(user(1, 'Go') + answer(2, 'claude-opus-5-5', { input_tokens: 3, cache_creation_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 700, ephemeral_5m_input_tokens: 300 } }));
+  assert.deepEqual(c.context, { tokens: 1003, model: 'claude-opus-5-5' }, 'the cache written by its split when the total is not there');
+  c = await chatOf(user(1, 'Go') + answer(2, 'claude-opus-5-5', usage) + answer(3, 'claude-opus-5-5', undefined));
+  assert.deepEqual(c.context, { tokens: 54_304, model: 'claude-opus-5-5' }, 'an answer without its usage keeps the last one known');
+  c = await chatOf(user(1, 'Go') + answer(2, '<synthetic>', usage));
+  assert.equal(c.context, null, 'the board\'s synthetic line is no answer');
+  c = await chatOf(user(1, 'Go') + answer(2, 'claude-opus-5-5', usage)
+    + line({ type: 'user', isCompactSummary: true, timestamp: at(3), message: { role: 'user', content: 'This session is being continued from a previous conversation.' } }));
+  assert.equal(c.context, null, 'a compacted conversation is not the size it was before');
+  c = await chatOf(user(1, 'Go') + answer(2, 'claude-opus-5-5', usage) + answer(3, 'claude-haiku-4-5', undefined));
+  assert.deepEqual(c.context, { tokens: 54_304, model: 'claude-opus-5-5' }, 'the size keeps the model it was measured on');
+
+  writeFileSync(join(dir, `${SID}.jsonl`), user(1, 'Go') + answer(2, 'claude-opus-5-5', usage) + answer(3, 'claude-haiku-4-5', undefined));
+  const res = await app.inject({ method: 'GET', url: '/api/tasks/SH-1/chat' });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual(res.json().context, { tokens: 54_304, window: 1_000_000 }, 'the window of the model the size was measured on, from the price table');
+});

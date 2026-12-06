@@ -8,6 +8,15 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.33]
+
+### Added
+
+- A «Profiles» section in the sidebar: the board's launch profile (what every project without its own starts with), each project's profile with a picker right on its row, and the editor of the profiles, moved there from Settings → Claude Code. «Set up with Claude» opens a task in a project you pick: Claude counts in your sessions of the last 30 days which MCP servers, plugins and page publishing each project really uses, and sets the profiles — a lean one for the board, one of their own for projects with tools of their own, one without limits for the rare case; press it again later to bring them up to date.
+- A profile can start Claude without page publishing (Claude Code's Artifact tools, about 7,600 tokens in every request of a session).
+- The ⋯ menu of a chat shows how full the context window of the session is: how big the conversation was on Claude's last answer, as a share of the model's window. Every request reads all of it again, so this is what makes a long session cost more on each step.
+- `kb profiles` lists the profiles, the board's and each project's; `kb profile add|edit|board|project` sets the servers, plugins and publishing of a profile and who starts with it — never a model, an effort or an environment variable.
+
 ## [2.0.0-beta.32]
 
 ### Fixed

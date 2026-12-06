@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
-import { checksLine, memoryText, moneyText, tokenParts, tokensText, usageLine, usageNotes, usagePanel } from '../public/js/usage-rules.js';
+import { checksLine, contextMeter, memoryText, moneyText, tokenParts, tokensText, usageLine, usageNotes, usagePanel } from '../public/js/usage-rules.js';
 
 const KB = fileURLToPath(new URL('../bin/kb', import.meta.url));
 let app, base, tmp, claude, dir, db, usage, emit;
@@ -215,6 +215,17 @@ test('a model without a price is counted without money, and the card says so; no
   assert.equal(line.text, 'Usage · 1.2M tokens · memory 1.5k · 35 requests', 'no money part, the memory in tokens when the window is not known');
   assert.match(line.title, /No price for claude-new-9: 1\.2M tokens counted without money\./);
   assert.equal(memoryText({ tokens: 250_000, window: 200_000 }, F), '125%', 'more than the window is shown as it is, not capped');
+});
+
+test('CK-1117: the context window of the chat menu — a share of the window, a sliver at least, never past full', () => {
+  assert.deepEqual(contextMeter({ tokens: 54_304, window: 1_000_000 }, F), { pct: 5, bar: 5, text: '54.3k of 1M tokens' });
+  assert.deepEqual(contextMeter({ tokens: 900, window: 1_000_000 }, F), { pct: 0, bar: 2, text: '900 of 1M tokens' }, 'a small one still shows on the bar');
+  assert.deepEqual(contextMeter({ tokens: 250_000, window: 200_000 }, F), { pct: 125, bar: 100, text: '250k of 200k tokens' }, 'the number as it is, the bar full');
+  assert.deepEqual(contextMeter({ tokens: 1500, window: null }, F), { pct: null, bar: null, text: '1.5k tokens' }, 'a model the table does not know: tokens only');
+  assert.equal(contextMeter({ tokens: 1, window: null }, F).text, '1 token', 'a small count agrees with its word');
+  for (const none of [null, undefined, {}, { tokens: 0, window: 1e6 }]) assert.equal(contextMeter(none, F), null);
+  const ru = contextMeter({ tokens: 54_304, window: 1_000_000 }, { ...F, gap: ' ', tr: (s) => `[${s}]`, plural: (n, one, many) => `[${n === 1 ? one : many}]` });
+  assert.equal(ru.text, '54.3 [k] [of] 1 [M] [tokens]', 'every word through the board\'s dictionary');
 });
 
 test('answers recorded without their final count are named: the output and the money were higher', () => {

@@ -275,7 +275,7 @@ input, textarea, [contenteditable],
   -webkit-user-select: text;
   user-select: text;
 }
-html.booting #board, html.booting #dashboard, html.booting #now, html.booting #review, html.booting #done, html.booting #automations, html.booting #health, html.booting #settings,
+html.booting #board, html.booting #dashboard, html.booting #now, html.booting #review, html.booting #done, html.booting #automations, html.booting #health, html.booting #profiles, html.booting #settings,
 html.booting #horizon, html.booting #calendar, html.booting #chaos,
 html.booting #projset { display: none !important; }
 html:not(.booting) #boot, html:not(.booting) .boot-side { display: none; }
@@ -284,7 +284,7 @@ html.booting.boot-view #boot > *, html.booting.boot-view #toolbar { visibility: 
 
 .boot { flex: 1; display: flex; overflow: hidden; background: var(--bg); pointer-events: none; }
 .boot, .boot-side { animation: boot-in .22s ease .18s both; }
-html.booted #projects, html.booted #board, html.booted #dashboard, html.booted #now, html.booted #review, html.booted #done, html.booted #automations, html.booted #health,
+html.booted #projects, html.booted #board, html.booted #dashboard, html.booted #now, html.booted #review, html.booted #done, html.booted #automations, html.booted #health, html.booted #profiles,
 html.booted #horizon, html.booted #calendar, html.booted #chaos { animation: boot-in .2s ease both; }
 @keyframes boot-in { from { opacity: 0; } to { opacity: 1; } }
 html.kb-curtain::after { content: ''; position: fixed; inset: 0; z-index: 2147483000; background: var(--curtain, var(--bg)); pointer-events: none; }
@@ -309,7 +309,7 @@ html.kb-curtain-out::after { opacity: 0; transition: opacity .3s ease; }
 @keyframes boot-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .boot, .boot-side, .boot-head, .boot-line { animation: none; }
-  html.booted #projects, html.booted #board, html.booted #dashboard, html.booted #now, html.booted #review, html.booted #done, html.booted #automations, html.booted #health,
+  html.booted #projects, html.booted #board, html.booted #dashboard, html.booted #now, html.booted #review, html.booted #done, html.booted #automations, html.booted #health, html.booted #profiles,
   html.booted #horizon, html.booted #calendar, html.booted #chaos { animation: none; }
   html.kb-curtain::after { animation: none; transition: none; }
   html.switching #boot { animation: none; }
@@ -1784,6 +1784,12 @@ html[data-design="v3"] .chat-form .chat-box textarea { padding: 4px 4px 2px; bor
 }
 .chat-mh { padding: 6px 10px 3px; font-size: 11.5px; color: var(--muted); }
 .chat-msep { height: 1px; margin: 5px 6px; background: var(--border-soft); }
+.chat-ctx { padding: 6px 10px 4px; font-size: 13px; color: var(--text); cursor: default; }
+.chat-ctx-top { display: flex; justify-content: space-between; gap: 12px; }
+.chat-ctx-pct { font-variant-numeric: tabular-nums; }
+.chat-ctx-bar { display: block; height: 4px; margin: 6px 0 5px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.chat-ctx-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.chat-ctx-n { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chat-mi {
   display: flex; align-items: center; gap: 9px; width: 100%; margin: 0; padding: 7px 10px; border: none; border-radius: 7px;
   background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
@@ -3002,6 +3008,34 @@ a.hl-name:hover { color: var(--accent); }
 .pf-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .pf-default-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; }
 .d-profile { font-size: 12.5px; }
+.pv-wrap { gap: 12px; }
+.pv-top { display: flex; flex-direction: column; gap: 12px; }
+.pv-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); min-width: 0; }
+.pv-h { font-size: 14px; font-weight: 600; }
+.pv-h .muted { font-weight: 400; }
+.pv-hint { font-size: 12.5px; line-height: 1.45; }
+.pv-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; min-width: 0; }
+.pv-lab { color: var(--muted); font-size: 12.5px; }
+.pv-line .kbsel { min-width: 180px; max-width: 100%; }
+.pv-keeps, .pv-said { font-size: 12.5px; overflow-wrap: anywhere; }
+.pv-said:empty { display: none; }
+.pv-tune-state { font-size: 12.5px; color: var(--muted); }
+.pv-tune-key { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+.pv-tune-key:hover { text-decoration: underline; }
+.pv-projs { display: flex; flex-direction: column; }
+.pv-proj { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 15em) minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.pv-proj:first-child { border-top: 0; }
+.pv-pname { overflow-wrap: anywhere; }
+.pv-pkeeps { font-size: 12px; overflow-wrap: anywhere; }
+.pv-editor .pf-box { padding-bottom: 0; }
+@media (max-width: 720px) {
+  .pv-proj { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pv-pkeeps { grid-column: 1 / -1; }
+  .pv-line .kbsel { min-width: 0; flex: 1 1 160px; }
+}
+@media (max-width: 440px) {
+  .pv-proj { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
 .attempts { display: flex; flex-direction: column; gap: 4px; }
 .attempt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .attempt-row.chosen .attempt-n { font-weight: 600; }

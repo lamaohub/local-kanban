@@ -11,6 +11,7 @@ import { sayToTerminal } from '../terminal-say.js';
 import { emit } from '../bus.js';
 import { db, logError } from '../db.js';
 import { scalarQuery } from '../query-params.js';
+import { contextWindow } from '../claude-usage.js';
 import { boardPaneEnded, readRegistry, stateOf } from '../claude-live.js';
 import { waitsOwnWork } from '../own-wait.js';
 import { commandSpec, launchOptions, runLaunch } from '../launch.js';
@@ -138,6 +139,7 @@ export default async function chatRoutes(app) {
     if (!ended && free && regState === 'gone') ended = await timed(req, 'ended', boardPaneEnded(s.session_id));
     // (it exited with them, or they went back to its field)
     if (!working) chat.waiting = [];
+    if (chat.context) chat.context = { tokens: chat.context.tokens, window: contextWindow(chat.context.model) };
     const body = { session: s.session_id, sessions: list, ...chat, queue: queued(s.session_id), send, state, working, own, ...(other ? { other } : {}), ...(question ? { question } : {}), ...(choice ? { choice } : {}), ...(ended ? { ended } : {}) };
     const v = chatHash(body);
     const pace = state === 'busy' ? paceOnScreen((await timed(req, 'screen', phantomScreen(s.session_id, 0))) ?? '') : null;

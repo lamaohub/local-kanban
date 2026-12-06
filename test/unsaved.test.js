@@ -177,8 +177,9 @@ test('the project page, the editors and the reload guard follow the rules', () =
     ['another skill', /row\.onclick = async \(\) => \{ if \(await leaveUnsavedEdits\(\)\) selectSkillRow\(row\.dataset\.name\); \};/],
     ['the close of the window', /try \{ ok = await leaveUnsavedEdits\(\); \}/],
   ]) assert.match(settings, re, `the skill editor is left without asking: ${where}`);
-  assert.match(settings, /const leaveUnsavedEdits = async \(\) => !\(skillDirty\(\) \|\| templatesDirty\(\) \|\| profilesDirty\(\)\) \|\| confirmDiscard\(\);/,
-    'Settings close over an edited template or launch profile without asking');
+  // section «Profiles», and Settings asked about it on every close while nothing of Settings was at stake
+  assert.match(settings, /const leaveUnsavedEdits = async \(\) => !\(skillDirty\(\) \|\| templatesDirty\(\)\) \|\| confirmDiscard\(\);/,
+    'Settings close over an edited template without asking, or ask about the profiles of another section');
   const init = read('init.js');
   const unsaved = init.slice(init.indexOf('function hasUnsavedInput('), init.indexOf('export async function checkVersion('));
   assert.match(unsaved, /projectSettingsDirty\(\) \|\| fileEditorHasChanges\(\) \|\| skillDirty\(\) \|\| templatesDirty\(\) \|\| profilesDirty\(\)/,
@@ -270,7 +271,7 @@ test('the editors of the templates and of the launch profiles see a change typed
 
   const pfRow = (vals) => {
     const f = { '.pf-name': field(vals[0]), '.pf-model': field(vals[1]), '.pf-effort': { dataset: { value: vals[2] } }, '.pf-env': field(vals[3]),
-      '.pf-mcp-only': { checked: false }, '.pf-mcp': field(''), '.pf-plugins': field('') };
+      '.pf-mcp-only': { checked: false }, '.pf-mcp': field(''), '.pf-plugins': field(''), '.pf-art': { checked: true } };
     return { querySelector: (q) => f[q], f, dataset: {} };
   };
   assert.equal(ctx.out.profiles(), false, 'no editor of profiles is open');
@@ -291,6 +292,9 @@ test('the editors of the templates and of the launch profiles see a change typed
   pr.f['.pf-plugins'].value = 'figma@claude-plugins-official';
   assert.equal(ctx.out.profiles(), true, 'a plugin switched off counts as saved');
   pr.f['.pf-plugins'].value = '';
+  pr.f['.pf-art'].checked = false;
+  assert.equal(ctx.out.profiles(), true, 'page publishing switched off counts as saved');
+  pr.f['.pf-art'].checked = true;
   pr.f['.pf-effort'].dataset.value = 'high';
 });
 

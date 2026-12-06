@@ -13,7 +13,7 @@ import { SHELL_LANGS, chatText } from './chat-md.js';
 import { askBlock, isSending, plainLabel, questionAsk, renderAsks } from './asks.js';
 import { intoField, leftoverWords } from './ask-rules.js';
 import { paceStep, paceWords, stalled } from './pace-rules.js';
-import { tokensPhrase } from './usage-rules.js';
+import { contextMeter, tokensPhrase } from './usage-rules.js';
 import { otherBoardLine } from './term-owner-rules.js';
 import { freshBlocks, glideBy, liveChanged } from './chat-motion-rules.js';
 
@@ -1375,6 +1375,16 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     }, land);
   }
   function paintTools(d) {
+    // runs before that is declared)
+    const ctxWas = moreBtn?.getAttribute?.('aria-expanded') === 'true' && menu?.querySelector?.('.chat-ctx');
+    if (ctxWas) {
+      const fresh = contextHTML(d || {});
+      if (!fresh) { ctxWas.nextElementSibling?.remove(); ctxWas.remove(); } else {
+        const t = document.createElement('div');
+        t.innerHTML = fresh;
+        ctxWas.replaceWith(t.firstElementChild);
+      }
+    }
     const label = modelLabel(shownModel(d));
     if (modelBtn) {
       modelBtn.classList.toggle('hidden', !label);
@@ -1434,10 +1444,18 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     + `${hint ? `<span class="chat-mi-h">${esc(hint)}</span>` : ''}${on ? `<span class="chat-mi-on">${ic('check', 12)}</span>` : ''}${sub ? `<span class="chat-mi-sub">${ic('chevron', 11)}</span>` : ''}</button>`;
   const head = (label) => `<div class="chat-mh">${esc(tr(label))}</div>`;
   const back = (label) => `<button type="button" class="chat-mi chat-mi-back" data-act="more">${ic('chevron', 11)}<span class="chat-mi-l">${esc(tr(label))}</span></button>`;
+  function contextHTML(d) {
+    const m = contextMeter(d.context, usageFmt);
+    if (!m) return '';
+    return `<div class="chat-ctx" title="${esc(tr('How much of the model\'s context window the conversation took on Claude\'s last answer. Every request reads all of it again, so a big conversation makes each step cost more; “Compact the conversation” or a new session makes it small again.'))}">`
+      + `<div class="chat-ctx-top"><span>${esc(tr('Context window'))}</span>${m.pct === null ? '' : `<span class="chat-ctx-pct">${m.pct}%</span>`}</div>`
+      + (m.bar === null ? '' : `<span class="chat-ctx-bar"><span style="width:${m.bar}%"></span></span>`)
+      + `<div class="chat-ctx-n">${esc(m.text)}</div></div><div class="chat-msep"></div>`;
+  }
   function moreHTML() {
     const d = c.data || {};
     const on = isFull();
-    let out = head('Chat');
+    let out = contextHTML(d) + head('Chat');
     if (d.send) out += item('view', 'terminal', 'The terminal instead of the chat');
     out += item('full', on ? 'shrink' : 'expand', fullWords(on));
     out += item('copy', 'copy', 'Copy the conversation');

@@ -8,6 +8,7 @@ const ICONS = {
   menu: 'M2.5 4h11M2.5 8h11M2.5 12h11',
   bolt: 'M9.2 1.8 3.6 9h4l-.8 5.2L12.4 7h-4z',
   pulse: 'M1.6 8.4h3l1.6-4 2.6 8 1.8-5.2.9 1.2h3.3',
+  layers: 'M8 2.2 14 5.2 8 8.2 2 5.2zM2 8.2l6 3 6-3M2 11.2l6 3 6-3',
   pin: 'M9.6 2.2 13.8 6.4M11 4 7.6 7.4l-3 .6 4.4 4.4.6-3L13 6M5.2 10.8 2.6 13.4',
   gear: 'M2.5 4.6h11M2.5 11.4h11',
   git: 'M4.6 6.2v6.2M4.6 3.6v.2M11.4 6.2c0 2.4-1.9 3.6-4 4M11.4 3.6v.2',
@@ -1166,6 +1167,32 @@ const I18N_RU = {
   'No attempt': 'Попытка не запущена',
   'Attempt {n} started — its terminal is in Claude now.': 'Попытка {n} запущена — её терминал в «Claude сейчас».',
   'Attempt {n} at the task {key}: another Claude does the same task beside you, in a copy of its own. Do not move the task and do not hand it in — work in this folder (the branch {branch}), commit there, then leave a note: kb note {key} "Attempt {n}: what you did and how it differs".': 'Попытка {n} по задаче {key}: рядом ту же задачу делает другой Claude в своей копии. Не двигай задачу и не сдавай её — работай в этой папке (ветка {branch}), коммить здесь, а в конце оставь заметку: kb note {key} "Попытка {n}: что сделал и чем отличается".',
+  'Profiles': 'Профили',
+  'everything: all MCP servers, all plugins, page publishing': 'всё: все серверы MCP, все плагины, публикация страниц',
+  'all': 'все',
+  'none': 'нет',
+  'plugins off': 'выключены плагины',
+  'page publishing': 'публикация страниц',
+  'on': 'вкл.',
+  'off': 'выкл.',
+  'no folder': 'без папки',
+  'waits for a start — the button starts it': 'ждёт запуска — кнопка его запустит',
+  'Claude is setting the profiles up': 'Claude настраивает профили',
+  'The last set-up of the profiles waits for your review': 'Прошлая настройка профилей ждёт твоей проверки',
+  'Claude is setting the profiles up already': 'Claude уже настраивает профили',
+  'A profile decides which MCP servers, plugins and page publishing a Claude the board starts gets. Their descriptions travel in every request of a session — what a project does not use costs money and room in the context. Sessions you open outside the board are not touched.': 'Профиль решает, какие серверы MCP, плагины и публикацию страниц получает Claude, которого запускает доска. Их описания едут в каждом запросе сессии — то, чем проект не пользуется, стоит денег и места в контексте. Сессии, которые ты открываешь вне доски, профиль не трогает.',
+  'for every project without one of its own': 'для каждого проекта без своего',
+  'Set up with Claude': 'Настроить с Claude',
+  'Claude counts in your sessions of the last 30 days which MCP servers, plugins and page publishing each project really uses, and sets the profiles: a lean one for the board, one of their own for projects with tools of their own, one without limits for the rare case. Press again later to bring them up to date.': 'Claude посчитает по твоим сессиям за последние 30 дней, какие серверы MCP, плагины и публикацию страниц каждый проект правда использует, и настроит профили: лёгкий для доски, свои — проектам с особыми инструментами, один без ограничений для редких случаев. Нажми позже ещё раз — он их актуализирует.',
+  'Claude starts in the folder of a project — give a project a folder first.': 'Claude запускается в папке проекта — сначала укажи папку хотя бы одному проекту.',
+  'the task goes to': 'задача — в проект',
+  'No profiles yet — every project starts with everything. «Set up with Claude» makes them, or add one below.': 'Профилей пока нет — каждый проект стартует со всем. «Настроить с Claude» их заведёт, или добавь профиль ниже.',
+  'None — everything': 'Нет — всё включено',
+  'The board\'s profile · none': 'Профиль доски · нет',
+  'Page publishing (Artifact)': 'Публикация страниц (Artifact)',
+  'The board did not answer — the profiles could not be read. They are read again with the next change on the board.': 'Доска не ответила — профили не прочитались. Раздел перечитает их со следующим изменением на доске.',
+  'Open Profiles': 'Открыть «Профили»',
+  'the profile of the board and of each project, and set-up with Claude — which MCP servers, plugins and page publishing a start gets': 'профиль доски, профили проектов и настройка с Claude — какие серверы MCP, плагины и публикацию страниц получает запуск',
   'Launch profiles': 'Профили запуска',
   'Launch profile': 'Профиль запуска',
   'name, e.g. Sonnet for simple work': 'имя, например «Sonnet для простого»',
@@ -2050,6 +2077,8 @@ const I18N_RU = {
   'Read the chat again': 'Обновить чат',
   'Model': 'Модель',
   'Compact the conversation': 'Сжать разговор',
+  'Context window': 'Контекстное окно',
+  'How much of the model\'s context window the conversation took on Claude\'s last answer. Every request reads all of it again, so a big conversation makes each step cost more; “Compact the conversation” or a new session makes it small again.': 'Сколько контекстного окна модели занимал разговор на последнем ответе Claude. Каждый запрос перечитывает его целиком, поэтому большой разговор удорожает каждый шаг; «Сжать разговор» или новая сессия снова делают его маленьким.',
   'Stop Claude': 'Остановить Claude',
   'No skills found': 'Скиллов не нашлось',
   'Could not read the skills': 'Скиллы не прочитались',
@@ -2304,6 +2333,7 @@ export const NOW = '#now';
 export const REVIEW = '#review';
 export const DONE = '#done';
 export const HEALTH = '#health';
+export const PROFILES = '#profiles';
 export const AUTO = '#auto';
 export const HIDDEN_SECTIONS = [HORIZON, CALENDAR];
 export const SIDEBAR_SECTIONS = [[HORIZON, 'Horizon'], [CALENDAR, 'Calendar']]

@@ -48,6 +48,8 @@ kb link <key> <key> [child|parent] · kb unlink
 kb plan <key> [<file>|-] · kb add … --epic <key> --batch <n|"title"> · kb batch <key> <n|"title"|->
 kb info <proj>          # path, deploy_skill, server, domain, the owner's description and "docs:" — read them
 kb svc <proj> · kb sync
+kb profiles · kb profile add|edit <name> [--mcp a,b|all] [--plugins-off x@m|none] [--artifacts on|off]
+kb profile board <name|none> · kb profile project <proj> <name|none>   # what a Claude the board starts gets
 ```
 
 Exit codes: `1` — the board is down (restart it, retry once), `2` — rejected (read the message, do not retry),

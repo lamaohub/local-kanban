@@ -12,6 +12,7 @@ import { renderReview } from './js/review.js';
 import { renderDone } from './js/done.js';
 import { applyAutomations, renderAutomations } from './js/automations.js';
 import { renderHealth } from './js/health.js';
+import { renderProfilesView } from './js/profiles-view.js';
 import { checkVersion } from './js/init.js';
 import { applyLimits, renderLimits } from './js/limits.js';
 import { applyAskEvent, renderAsks } from './js/asks.js';
@@ -23,7 +24,7 @@ Object.assign(window, {
   state, api, refresh, loadTasks, loadProjects, selectProject,
   openDrawer, closeDrawer, deleteTask, cancelTask, setKbCursor,
   openProjectSettings, closeProjectSettings, openSettingsModal, getSetting, setSetting, applyTheme,
-  renderDashboard, renderNow, renderReview, renderDone, renderAutomations, applyAutomations, renderHealth, openOnboarding, styledConfirm, styledPrompt, checkVersion,
+  renderDashboard, renderNow, renderReview, renderDone, renderAutomations, applyAutomations, renderHealth, renderProfilesView, openOnboarding, styledConfirm, styledPrompt, checkVersion,
   openFolderPicker, renderFolderBrowser,
   applyLimits, renderLimits,
   applyAskEvent, renderAsks,

@@ -1,7 +1,7 @@
 
 import { repaintHealth } from './health.js';
 import { applyLive, patchCard, renderBoard } from './board.js';
-import { $, ALL, ALL_STATUSES, AUTO, HEALTH, CALENDAR, CHAOS, DASH, DONE, HORIZON, LANG, NOW, REVIEW, SETTINGS, api, esc, fmtNum, ic, readyInUse, retryUnsaved, seg, setGhSyncOn, state, tr } from './core.js';
+import { $, ALL, ALL_STATUSES, AUTO, HEALTH, PROFILES, CALENDAR, CHAOS, DASH, DONE, HORIZON, LANG, NOW, REVIEW, SETTINGS, api, esc, fmtNum, ic, readyInUse, retryUnsaved, seg, setGhSyncOn, state, tr } from './core.js';
 import { applyChecklist, closeDrawer, commentArrived, openDrawer, openTerminalOf, peekTerminal, refreshWork, renderComments, renderIssueRow, syncOpenDrawerStatus, taskKeyEvent } from './drawer.js';
 import { getSetting, pickedSetting, plural } from './settings.js';
 import { loadProjects, loadTasks, markNowEntry, overlayLayer, renderSidebar, renderTopbar, resumeSwitch, selectProject, styledAlert, styledConfirm } from './sidebar.js';
@@ -78,7 +78,7 @@ async function loadLive() {
   } catch {  }
 }
 
-const SPECIAL_VIEWS = [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, HORIZON, CALENDAR, CHAOS, SETTINGS];
+const SPECIAL_VIEWS = [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, PROFILES, HORIZON, CALENDAR, CHAOS, SETTINGS];
 
 async function refreshProjectCounters() {
   const hadReady = readyInUse(state.slug);
@@ -819,6 +819,7 @@ export function showView(view) {
   $('done').classList.toggle('hidden', view !== 'done');
   $('automations').classList.toggle('hidden', view !== 'automations');
   $('health').classList.toggle('hidden', view !== 'health');
+  $('profiles').classList.toggle('hidden', view !== 'profiles');
   $('settings').classList.toggle('hidden', view !== 'settings');
   $('horizon').classList.toggle('hidden', view !== 'horizon');
   $('calendar').classList.toggle('hidden', view !== 'calendar');

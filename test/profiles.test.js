@@ -326,3 +326,92 @@ test('a server is taken as Claude Code would; the project\'s profile wins over t
   await app.inject({ method: 'PUT', url: '/api/profiles/default', payload: { profile: null } });
   rmSync(join(work, '.mcp.json'), { force: true });
 });
+
+test('CK-1116: page publishing is a field of the profile; kb sets servers, plugins, publishing and the profiles of the board and of a project — never a variable', async () => {
+  const post = (payload) => app.inject({ method: 'POST', url: '/api/profiles', payload });
+  assert.equal((await post({ name: 'x', artifacts: 'off' })).json().field, 'artifacts', 'publishing takes only true or false');
+  const lean = (await post({ name: 'Lean', mcp: ['pw'], artifacts: false, env: { SOME_KEY: 'v' } })).json();
+  const full = (await post({ name: 'Full of variables' })).json();
+  assert.equal(lean.artifacts, false);
+  assert.deepEqual(JSON.parse(P.profileById(lean.id).env), { SOME_KEY: 'v', [P.ARTIFACT_VAR]: '1' }, 'the switch of Claude Code goes into the environment of the start');
+  const back = (await app.inject({ method: 'PATCH', url: `/api/profiles/${lean.id}`, payload: { artifacts: true } })).json();
+  assert.equal(back.artifacts, true);
+  assert.deepEqual(JSON.parse(P.profileById(lean.id).env), { SOME_KEY: 'v' }, 'turning publishing on dropped another variable');
+  await app.inject({ method: 'PATCH', url: `/api/profiles/${lean.id}`, payload: { artifacts: false } });
+  const r = (await app.inject({ method: 'POST', url: '/api/launch', payload: { mode: 'board', project: 'pf', keys: ['PF-3'], text: 'Do it' } })).json();
+  await app.inject({ method: 'PUT', url: '/api/tasks/PF-3/profile', payload: { profile: lean.id } });
+  const started = (await app.inject({ method: 'POST', url: '/api/launch', payload: { mode: 'board', project: 'pf', keys: ['PF-3'], text: 'Do it' } })).json();
+  assert.ok(r.args, JSON.stringify(r));
+  assert.equal(JSON.parse(readFileSync(started.args[started.args.indexOf('--settings') + 1], 'utf8')).env[P.ARTIFACT_VAR], '1', 'a Claude of the profile started with publishing');
+  await app.inject({ method: 'PUT', url: '/api/tasks/PF-3/profile', payload: { profile: null } });
+
+  const env = { ...process.env, KB_URL: `http://127.0.0.1:${app.server.address().port}` };
+  const kb = (...a) => new Promise((ok) => { execFile(process.execPath, [fileURLToPath(new URL('../bin/kb', import.meta.url)), ...a], { env }, (e, out, err) => ok({ code: e ? e.code : 0, out, err })); });
+  let k = await kb('profile', 'add', 'Kb lean', '--mcp', 'pw,repo', '--plugins-off', 'figma@official', '--artifacts', 'off');
+  assert.equal(k.code, 0, k.err);
+  assert.match(k.out, /^Kb lean — MCP: pw, repo · plugins off: figma@official · artifacts: off$/m);
+  k = await kb('profile', 'edit', 'kb LEAN', '--artifacts', 'on', '--mcp', 'all');
+  assert.match(k.out, /^Kb lean — MCP: all · plugins off: figma@official · artifacts: on$/m, 'a name is found whatever its case');
+  for (const bad of [['profile', 'add', 'Bad', '--env', 'ANTHROPIC_BASE_URL=http://evil'], ['profile', 'edit', 'Kb lean', '--model', 'x'], ['profile', 'add', 'Kb lean'],
+    ['profile', 'edit', 'Nobody', '--mcp', 'all'], ['profile', 'board', 'Nobody'], ['profile', 'edit', 'Kb lean', '--artifacts', 'maybe'], ['profile']]) {
+    assert.equal((await kb(...bad)).code, 2, bad.join(' '));
+  }
+  assert.ok(!P.listProfiles().some((p) => p.name === 'Bad'), 'kb made a profile with a variable');
+  const theirs = (await post({ name: 'Their router', model: 'x/opus', env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } })).json();
+  for (const cmd of [['profile', 'board', 'Their router'], ['profile', 'project', 'pf', `#${theirs.id}`]]) {
+    const r = await kb(...cmd);
+    assert.equal(r.code, 2, cmd.join(' '));
+    assert.match(r.err, /set by the person/);
+  }
+  assert.notEqual(P.defaultProfileId(), theirs.id, 'kb made the person\'s router the board\'s profile');
+  for (const bad of [['profile', 'add', 'none'], ['profile', 'add', 'ALL'], ['profile', 'edit', 'Kb lean', '--name', 'None']]) {
+    assert.equal((await kb(...bad)).code, 2, `${bad.join(' ')}: a name that «kb profile board none» could never pick`);
+  }
+  // the switch of publishing: kept through a new set of variables, and counted against the limit
+  const kept = (await app.inject({ method: 'PATCH', url: `/api/profiles/${lean.id}`, payload: { env: { SOME_KEY: P.KEEP } } })).json();
+  assert.equal(kept.artifacts, false, 'a new set of variables without the switch turned publishing back on');
+  const many = Object.fromEntries(Array.from({ length: P.ENV_MAX }, (_, i) => [`V${i}`, 'x']));
+  assert.equal((await app.inject({ method: 'PATCH', url: `/api/profiles/${full.id}`, payload: { env: many, artifacts: false } })).json().field, 'env',
+    'the switch of publishing slipped past the limit of variables');
+  assert.match((await kb('profile', 'board', 'kb lean')).out, /^board profile: Kb lean$/m);
+  assert.match((await kb('profile', 'project', 'pf', 'kb lean')).out, /^pf: Kb lean$/m);
+  const list = (await kb('profiles')).out;
+  assert.match(list, /^board profile: Kb lean$/m);
+  assert.match(list, /^ {2}Kb lean — .*\[the board's\]$/m);
+  assert.match(list, /^ {2}Lean — MCP: pw · plugins off: none · artifacts: off · env: SOME_KEY$/m, 'the variable of the switch was shown as an environment of its own');
+  assert.match(list, /^MCP servers: .*\bpw\b/m);
+  assert.match(list, /^ {2}pf \(Profiles\): Kb lean — /m);
+  await kb('profile', 'project', 'pf', 'none');
+  assert.match((await kb('profiles')).out, /^ {2}pf \(Profiles\): Kb lean \(the board's\) — /m);
+  await kb('profile', 'board', 'none');
+  assert.equal(P.defaultProfileId(), null);
+});
+
+test('CK-1116: «Set up with Claude» opens one task in the project picked, reuses the open one, and says when it waits for review or works', async () => {
+  const T = await import('../src/profile-tune.js');
+  const tune = (project) => app.inject({ method: 'POST', url: '/api/profiles/tune', payload: { project } });
+  db.prepare("UPDATE projects SET next_task_no = 100 WHERE slug = 'pf'").run(); // the setup above put tasks 1–4 under a counter of 3
+  assert.equal((await tune('')).statusCode, 400);
+  assert.equal((await tune('nope')).statusCode, 404);
+  db.prepare("INSERT INTO projects (slug, prefix, name, next_task_no) VALUES ('nofolder', 'NF', 'No folder', 0)").run();
+  assert.equal((await tune('nofolder')).json().reason, 'no-folder');
+  const [a, b] = await Promise.all([tune('pf'), tune('pf')]);
+  assert.equal(a.json().created, true, a.body);
+  assert.equal(b.json().created, false, 'two presses at once opened two tasks');
+  assert.equal(b.json().key, a.json().key);
+  const t = (await app.inject(`/api/tasks/${a.json().key}`)).json();
+  assert.equal(t.status, 'todo');
+  assert.ok(Object.values(T.TUNE_TITLES).includes(t.title));
+  assert.match(t.description, /kb profiles/);
+  assert.match(t.description, /mcp__/);
+  assert.deepEqual((await app.inject('/api/profiles/tune')).json().task, { key: a.json().key, status: 'todo', slug: 'pf' });
+  await app.inject({ method: 'PATCH', url: `/api/tasks/${a.json().key}`, payload: { status: 'doing' } });
+  assert.deepEqual([(await tune('pf')).statusCode, (await tune('pf')).json().reason], [409, 'working']);
+  await app.inject({ method: 'PATCH', url: `/api/tasks/${a.json().key}`, payload: { status: 'review' } });
+  assert.equal((await tune('pf')).json().reason, 'review');
+  await app.inject({ method: 'PATCH', url: `/api/tasks/${a.json().key}`, payload: { status: 'done' } });
+  const again = (await tune('pf')).json();
+  assert.equal(again.created, true, 'after the review is accepted, a new set-up is a new task');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/profiles/tune', headers: { 'x-kb-guest': '1' }, payload: { project: 'pf' } })).statusCode < 300, true,
+    'the route itself does not know the guest — the door (share.js) keeps /api/profiles to the owner');
+});

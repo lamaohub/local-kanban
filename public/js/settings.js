@@ -2,11 +2,10 @@
 import { WORKING, buildSelect, drawLinks } from './board.js';
 import { syncGlyphs } from './glyphs.js';
 import { flowNote } from './ready-rules.js';
-import { $, ALL, statusesFor, HEALTH, LANG, api, apiBlob, esc, fmtNum, ic, seg, smoothReload, state, tr } from './core.js';
+import { $, ALL, statusesFor, HEALTH, PROFILES, LANG, api, apiBlob, esc, fmtNum, ic, seg, smoothReload, state, tr } from './core.js';
 import { applyKeepDrawer, repaintProjectLinks, repaintWorkTabs } from './drawer.js';
 import { EDITORS } from './editor-rules.js';
 import { forgetTemplates, templateList } from './at-picker.js';
-import { profilesDirty, renderProfiles } from './profiles.js';
 import { checkVersion, hasUnsavedInput, pendingReload } from './init.js';
 import { confirmDiscard, loadProjects, popLayer, pushLayer, renderSidebar, selectProject, setupPromptBlockHTML, styledAlert, styledConfirm, styledPrompt, wireSetupPrompt } from './sidebar.js';
 import { SHORT_MONTHS, SOUND_LIB, STATUS_LABELS, audioCtx, lastMissedAt, lastSseAt, loadLaunchOptions, missedSounds, pageLoadedAt, playNamedSound, refresh, relTime, repaintUsage, titleOr, updateSoundBadge } from './sse.js';
@@ -265,7 +264,7 @@ function syncThemeColor() {
 }
 
 const SM_SECTIONS = [['general', tr('General')], ['appearance', tr('Appearance')], ['app', tr('As an app')], ['share', 'Wi-Fi'], ['cats', tr('Sections')], ['statuses', tr('Statuses')], ['claude', 'Claude Code'], ['skills', tr('Skills')], ['health', tr('Health')], ['archive', tr('Archived')], ['sync', tr('Sync')], ['errors', tr('Errors')], ['backups', tr('Backups')], ['keys', tr('Hotkeys')], ['about', tr('About')]];
-const leaveUnsavedEdits = async () => !(skillDirty() || templatesDirty() || profilesDirty()) || confirmDiscard();
+const leaveUnsavedEdits = async () => !(skillDirty() || templatesDirty()) || confirmDiscard();
 let settingsAsking = false;
 async function requestCloseSettings() {
   if (settingsAsking || !$('settings-overlay')) return;
@@ -1019,11 +1018,12 @@ async function renderClaudeSection(body) {
     + `<div class="set-row"><span class="set-lab">${tr('Claude inside the board may')}<small>${tr('what it does without asking you')}</small></span><div class="kbsel set-sel" id="sel-permission"></div></div>`
     + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks')}<small>${tr('inside the board and in Terminal; the Claude app keeps its own')}</small></span><div class="kbsel set-sel" id="sel-effort"></div></div>`
     + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks on a check')}<small>${tr('a check of the tasks in Review (Claude review)')}</small></span><div class="kbsel set-sel" id="sel-effort-check"></div></div>`
-    + `<div class="sk-group-h">${tr('Launch profiles')}</div><div id="pf-box" class="pf-box"></div>`
+    + `<div class="sk-group-h">${tr('Launch profiles')}</div>`
+    + `<div class="set-row"><span class="set-lab">${tr('Open Profiles')}<small>${tr('the profile of the board and of each project, and set-up with Claude — which MCP servers, plugins and page publishing a start gets')}</small></span><button type="button" class="btn-ghost" id="pf-open">${tr('Open')}</button></div>`
     + `<div class="sk-group-h">${tr('Automations')}</div>`
     + `<label class="set-row"><span class="set-lab">${tr('Turn on automations')}<small>${tr('a section in the sidebar: a check of Review starts by itself once Claude has finished the work of a project')}</small></span><input type="checkbox" class="set-toggle" id="set-automations"></label>`
     + '<div id="cc-list" class="cc-list">…</div>';
-  renderProfiles($('pf-box'));
+  $('pf-open').onclick = () => { closeSettingsModal(); selectProject(PROFILES); };
   const avail = await loadLaunchOptions();
   if (!$('sel-launch')) return; // the window was closed meanwhile
   buildSelect($('sel-launch'), { value: launchShown(pickedSetting('launch'), avail), options: [{ value: 'auto', label: tr('Automatically') }, { value: 'board', label: tr('Inside the board — at once, no windows') }, { value: 'desktop', label: tr('In the Claude app') }, { value: 'terminal', label: tr('In Terminal') }, { value: 'copy', label: tr('Only copy the prompt') }], onChange: (v) => setSetting('launch', v) });

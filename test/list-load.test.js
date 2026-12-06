@@ -46,7 +46,7 @@ function board() {
     $: (id) => { if (!els[id]) els[id] = fake(); return els[id]; },
     state: { slug: 'alpha', projSettings: null, search: '', tasks: [], projects: [] },
     tr: (s) => `ru:${s}`,
-    ALL: '*', DASH: '#dash', NOW: '#now', REVIEW: '#review', DONE: '#done', AUTO: '#auto', HEALTH: '#health', HORIZON: '#horizon', CALENDAR: '#calendar', CHAOS: '#chaos', SETTINGS: '#settings',
+    ALL: '*', DASH: '#dash', NOW: '#now', REVIEW: '#review', DONE: '#done', AUTO: '#auto', HEALTH: '#health', PROFILES: '#profiles', HORIZON: '#horizon', CALENDAR: '#calendar', CHAOS: '#chaos', SETTINGS: '#settings',
     latestRequest, LIST_NOTICE, listErrorDelay, listFailure, listNotice, listRetry, sameScreen, SWITCH_SKELETON_MS,
     server: { mode: 'up' }, // 'up' | 500 | 'down'
     api: async (method, path, body, opts) => {
@@ -61,7 +61,7 @@ function board() {
     showView: (v) => { calls.views.push(v); return true; },
     renderBoard: () => { calls.boards++; calls.notes.push(box.state.listNote ? box.state.listNote.text : null); },
     renderSidebar: () => {}, renderTopbar: () => {},
-    renderDashboard: async () => {}, renderNow: async () => {}, renderReview: async () => {}, renderDone: async () => {}, renderAutomations: async () => {}, renderHealth: async () => {},
+    renderDashboard: async () => {}, renderNow: async () => {}, renderReview: async () => {}, renderDone: async () => {}, renderAutomations: async () => {}, renderHealth: async () => {}, renderProfilesView: async () => {},
     renderHorizon: async () => {}, renderCalendar: async () => {}, renderChaos: async () => {}, renderProjectSettings: async () => {},
     loadProjects: async () => { calls.projects++; },
     styledAlert: (m) => { calls.alerts.push(m); },

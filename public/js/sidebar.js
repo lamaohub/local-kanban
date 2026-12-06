@@ -3,10 +3,11 @@ import { buildSelect, renderBoard, selVal } from './board.js';
 
 const GENERIC_DEPLOY = 'deploy';
 import { renderChaos } from './chaos.js';
-import { $, ALL, AUTO, HEALTH, CALENDAR, CHAOS, DASH, DONE, HIDDEN_SECTIONS, HORIZON, NOW, REVIEW, SETTINGS, SIDEBAR_SECTIONS, addProjectPrompt, api, esc, ic, seg, setupPrompt, state, tr } from './core.js';
+import { $, ALL, AUTO, HEALTH, PROFILES, CALENDAR, CHAOS, DASH, DONE, HIDDEN_SECTIONS, HORIZON, NOW, REVIEW, SETTINGS, SIDEBAR_SECTIONS, addProjectPrompt, api, esc, ic, seg, setupPrompt, state, tr } from './core.js';
 import { renderDashboard } from './dash.js';
 import { renderCalendar, renderHorizon } from './horizon.js';
 import { renderNow } from './now.js';
+import { renderProfilesView } from './profiles-view.js';
 import { renderReview } from './review.js';
 import { renderDone } from './done.js';
 import { armedRules, automations, renderAutomations } from './automations.js';
@@ -50,7 +51,7 @@ export async function loadProjects() {
   if (badge?.dataset.projects) { delete badge.dataset.projects; badge.onclick = null; badge.classList.add('hidden'); }
   try { state.folders = await api('GET', '/api/projects/folders'); } catch {  }
   try { state.categories = await api('GET', '/api/categories'); } catch {  }
-  const openable = [ALL, DASH, NOW, REVIEW, DONE, AUTO, HEALTH, SETTINGS, HORIZON, CALENDAR, CHAOS].filter((s) => !HIDDEN_SECTIONS.includes(s));
+  const openable = [ALL, DASH, NOW, REVIEW, DONE, AUTO, HEALTH, PROFILES, SETTINGS, HORIZON, CALENDAR, CHAOS].filter((s) => !HIDDEN_SECTIONS.includes(s));
   if (!state.slug || (!openable.includes(state.slug) && !state.projects.find((p) => p.slug === state.slug))) {
     state.slug = state.projects[0]?.slug || DASH;
   }
@@ -62,13 +63,13 @@ const tasksRequest = latestRequest();
 let shownScreen = null;
 let pendingLoad = null; // { from: the screen the person stayed on, to: the screen that did not load }
 const currentScreen = () => ({ slug: state.slug, settings: Boolean(state.projSettings && state.projSettings === state.slug) });
-const SECTION_VIEW = { [DASH]: 'dashboard', [NOW]: 'now', [REVIEW]: 'review', [DONE]: 'done', [AUTO]: 'automations', [HEALTH]: 'health', [HORIZON]: 'horizon', [CALENDAR]: 'calendar', [CHAOS]: 'chaos' };
+const SECTION_VIEW = { [DASH]: 'dashboard', [NOW]: 'now', [REVIEW]: 'review', [DONE]: 'done', [AUTO]: 'automations', [HEALTH]: 'health', [PROFILES]: 'profiles', [HORIZON]: 'horizon', [CALENDAR]: 'calendar', [CHAOS]: 'chaos' };
 const viewOf = (screen) => (screen.settings ? 'projset' : SECTION_VIEW[screen.slug] || 'board');
 
 export async function loadTasks() {
   if (state.slug === SETTINGS) state.slug = DASH;
   showSwitching(false);
-  const special = [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, HORIZON, CALENDAR, CHAOS].includes(state.slug) || (state.projSettings && state.projSettings === state.slug);
+  const special = [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, PROFILES, HORIZON, CALENDAR, CHAOS].includes(state.slug) || (state.projSettings && state.projSettings === state.slug);
   if (special) { state.tasks = []; tasksRequest.start(); }
   if (special) screenShown(currentScreen());
   if (state.slug === DASH) { showView('dashboard'); await renderDashboard(); return; }
@@ -78,6 +79,7 @@ export async function loadTasks() {
   if (state.slug === AUTO) { showView('automations'); await renderAutomations(); return; }
   // opened right on «Health», the page stood empty until the 8 s fallback, its bar drawn but hidden under the skeleton
   if (state.slug === HEALTH) { showView('health'); renderHealth().catch(() => {}); return; }
+  if (state.slug === PROFILES) { const opening = showView('profiles'); await renderProfilesView(opening); return; }
   if (state.slug === HORIZON) { showView('horizon'); await renderHorizon(); return; }
   if (state.slug === CALENDAR) { showView('calendar'); await renderCalendar(); return; }
   if (state.slug === CHAOS) { const opening = showView('chaos'); await renderChaos(opening); return; }
@@ -273,6 +275,13 @@ export function renderSidebar() {
     healthEl.onclick = () => selectProject(HEALTH);
     box.appendChild(healthEl);
   }
+
+  const profEl = document.createElement('div');
+  profEl.className = 'proj proj-profiles' + (state.slug === PROFILES ? ' active' : '');
+  profEl.innerHTML = `${navIc('layers')}<span class="proj-name">${tr('Profiles')}</span><span class="proj-counts"></span>`;
+  profEl.dataset.slug = PROFILES;
+  profEl.onclick = () => selectProject(PROFILES);
+  box.appendChild(profEl);
 
   for (const [slug, name] of SIDEBAR_SECTIONS) {
     const el = document.createElement('div');
@@ -970,7 +979,7 @@ function openProjectWizard() {
 const TITLE_IC = 20;
 export function renderTopbar() {
   if ($('project-title').isContentEditable) return;
-  $('project-menu').classList.toggle('hidden', [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, SETTINGS, HORIZON, CALENDAR, CHAOS, ALL].includes(state.slug));
+  $('project-menu').classList.toggle('hidden', [DASH, NOW, REVIEW, DONE, AUTO, HEALTH, PROFILES, SETTINGS, HORIZON, CALENDAR, CHAOS, ALL].includes(state.slug));
   $('project-menu').classList.toggle('on', Boolean(state.projSettings));
   if (state.slug === DASH) {
     $('project-title').innerHTML = `${ic('chart', TITLE_IC)} ${esc(tr('Dashboard'))}`;
@@ -994,6 +1003,10 @@ export function renderTopbar() {
   }
   if (state.slug === HEALTH) {
     $('project-title').innerHTML = `${ic('pulse', TITLE_IC)} ${esc(tr('Health'))}`;
+    return;
+  }
+  if (state.slug === PROFILES) {
+    $('project-title').innerHTML = `${ic('layers', TITLE_IC)} ${esc(tr('Profiles'))}`;
     return;
   }
   if (state.slug === HORIZON) { $('project-title').textContent = tr('Horizon'); return; }

@@ -73,6 +73,8 @@ const OK = ['a confirmation', (d) => isObj(d) && d.ok === true];
 const NOTHING = ['an empty answer', (d) => d === null];
 const EPIC = ['an epic', (d) => isObj(d) && Array.isArray(d.batches)];
 const PLAN = ['a plan', (d) => isObj(d) && Number.isInteger(d.version) && (typeof d.body === 'string' || typeof d.changed === 'boolean')];
+const PROFILES = ['the launch profiles', (d) => isObj(d) && Array.isArray(d.profiles)];
+const PROFILE = ['a launch profile', (d) => isObj(d) && Number.isInteger(d.id) && typeof d.name === 'string'];
 
 // fetch resolves `..` in a path: `kb note '../backups?' x` posted to /api/backups (a database
 // snapshot), `kb unlink '../errors?' x` cleared the error log, `kb desc '../projects/<slug>?' …`
@@ -97,6 +99,23 @@ async function postNote(id, body) {
 function seg(s) {
   if (s === '.' || s === '..') die(`kb: "${s}" is not a project`);
   return encodeURIComponent(s);
+}
+
+/** What of a profile only the person sets — a model, an effort, variables other than the switch of publishing; '' — none. */
+function personalOf(p) {
+  const env = (p.env || []).filter((n) => n !== 'CLAUDE_CODE_DISABLE_ARTIFACT');
+  return [p.model && 'a model', p.effort && 'an effort', env.length && `variables (${env.join(', ')})`].filter(Boolean).join(', ');
+}
+
+function profileLine(p) {
+  const bits = [`MCP: ${p.mcp == null ? 'all' : p.mcp.length ? p.mcp.join(', ') : 'none'}`,
+    `plugins off: ${p.plugins_off?.length ? p.plugins_off.join(', ') : 'none'}`,
+    `artifacts: ${p.artifacts === false ? 'off' : 'on'}`];
+  if (p.model) bits.push(`model: ${p.model}`);
+  if (p.effort) bits.push(`effort: ${p.effort}`);
+  const env = (p.env || []).filter((n) => n !== 'CLAUDE_CODE_DISABLE_ARTIFACT');
+  if (env.length) bits.push(`env: ${env.join(', ')}`);
+  return `${p.name} — ${bits.join(' · ')}`;
 }
 
 async function api(method, path, body, expect = null) {
@@ -841,6 +860,90 @@ const commands = {
     console.log(out.join('\n'));
   },
 
+  // them from the use in the transcripts («Profiles → Set up with Claude»). Not the model, the effort or the environment:
+  // a variable can point every later session somewhere else (ANTHROPIC_BASE_URL) — those stay the person's, on the page.
+  async profiles() {
+    const d = await api('GET', '/api/profiles', null, PROFILES);
+    const ps = await api('GET', '/api/projects', null, LIST);
+    const byId = new Map(d.profiles.map((p) => [p.id, p]));
+    const board = byId.get(d.default);
+    const out = [`board profile: ${board ? board.name : 'none — a project without its own starts with everything'}`, 'profiles:'];
+    if (!d.profiles.length) out.push('  none');
+    for (const p of d.profiles) out.push(`  ${profileLine(p)}${p.id === d.default ? '  [the board\'s]' : ''}`);
+    if (d.servers) out.push(`MCP servers: ${d.servers.join(', ') || 'none'}`);
+    if (d.plugins) out.push(`plugins: ${d.plugins.join(', ') || 'none'}`);
+    out.push('projects:');
+    for (const p of ps.filter((x) => !x.archived)) {
+      const own = byId.get(p.profile_id);
+      out.push(`  ${p.slug} (${p.name}): ${own ? own.name : board ? `${board.name} (the board's)` : 'none'}${p.path ? ` — ${p.path}` : ' — no folder'}`);
+    }
+    console.log(out.join('\n'));
+  },
+
+  async profile() {
+    const usage = 'kb profile add <name> [--mcp a,b|all] [--plugins-off x@m,y@m|none] [--artifacts on|off]\n'
+      + 'kb profile edit <name> [--name <new>] [--mcp …] [--plugins-off …] [--artifacts on|off]\n'
+      + 'kb profile board <name|none>      the profile of every project without its own\n'
+      + 'kb profile project <project> <name|none>   (none — the board\'s)\n'
+      + 'kb profiles   lists them, the servers and plugins, each project\'s profile';
+    const [sub, ...rest] = args;
+    if (!sub || !['add', 'edit', 'board', 'project'].includes(sub)) die(usage);
+    const d = await api('GET', '/api/profiles', null, PROFILES);
+    const find = (name) => {
+      const n = String(name || '').trim();
+      const p = d.profiles.find((x) => x.name.toLowerCase() === n.toLowerCase()) || (/^#?\d+$/.test(n) ? d.profiles.find((x) => x.id === Number(n.replace('#', ''))) : null);
+      if (!p) die(`kb: no profile «${n}» — kb profiles lists them`);
+      return p;
+    };
+    // provider) moves every later session there, just as setting the variable would — that stays the person's, on the page
+    const assignable = (p) => {
+      if (p && personalOf(p)) die(`kb: «${p.name}» carries ${personalOf(p)} set by the person — only the person assigns it (the Profiles section of the board)`);
+      return p;
+    };
+    const RESERVED = new Set(['none', 'all']); // the words of the commands: a profile named so could not be picked
+    const nameOk = (n) => { if (RESERVED.has(String(n).trim().toLowerCase())) die(`kb: «${n}» is a word of the commands — pick another name`); };
+    if (sub === 'board') {
+      if (!rest[0]) die(usage);
+      const p = rest[0] === 'none' ? null : assignable(find(rest[0]));
+      await api('PUT', '/api/profiles/default', { profile: p ? p.id : null }, ['the board\'s profile', (x) => isObj(x) && Object.hasOwn(x, 'default')]);
+      console.log(`board profile: ${p ? p.name : 'none'}`);
+      return;
+    }
+    if (sub === 'project') {
+      const [proj, name] = rest;
+      if (!proj || !name) die(usage);
+      const p = name === 'none' ? null : assignable(find(name));
+      const pr = await api('PATCH', `/api/projects/${seg(proj)}`, { profile_id: p ? p.id : null }, PROJECT);
+      console.log(`${pr.slug}: ${p ? p.name : 'the board\'s profile'}`);
+      return;
+    }
+    // add | edit: only the servers, the plugins, publishing and the name
+    const [name, ...flags] = rest;
+    if (!name || name.startsWith('--')) die(usage);
+    const body = {};
+    for (let i = 0; i < flags.length; i += 2) {
+      const [f, v] = [flags[i], flags[i + 1]];
+      if (v === undefined) die(`kb: ${f} needs a value\n${usage}`);
+      const list = (x) => x.split(',').map((s) => s.trim()).filter(Boolean);
+      if (f === '--mcp') body.mcp = v === 'all' ? null : list(v);
+      else if (f === '--plugins-off') body.plugins_off = v === 'none' ? [] : list(v);
+      else if (f === '--artifacts') { if (v !== 'on' && v !== 'off') die('kb: --artifacts on|off'); body.artifacts = v === 'on'; }
+      else if (f === '--name' && sub === 'edit') { nameOk(v); body.name = v; }
+      else die(`kb: unknown flag ${f}\n${usage}`);
+    }
+    let p;
+    if (sub === 'add') {
+      nameOk(name);
+      if (d.profiles.some((x) => x.name.toLowerCase() === name.trim().toLowerCase())) die(`kb: a profile «${name}» is there already — kb profile edit`);
+      p = await api('POST', '/api/profiles', { name, ...body }, PROFILE);
+    } else {
+      const was = find(name);
+      if (!Object.keys(body).length) die(`kb: nothing to change\n${usage}`);
+      p = await api('PATCH', `/api/profiles/${was.id}`, body, PROFILE);
+    }
+    console.log(profileLine(p));
+  },
+
   async svc() {
     const [proj] = args;
     if (!proj) die('kb svc <project>');
@@ -876,7 +979,7 @@ const commands = {
 // `__proto__` — they come from the prototype — and `kb constructor` exited with 1 ("the board is not
 // responding") and a raw stack.
 if (!cmd || !Object.hasOwn(commands, cmd)) {
-  die('kb p|ls|next|take|show|add|mv|review|done|cancel|pri|lbl|desc|note|plan|batch|link|unlink|check|uncheck|block|unblock|rm|info|svc|sync|retry|statusline|hook');
+  die('kb p|ls|next|take|show|add|mv|review|done|cancel|pri|lbl|desc|note|plan|batch|link|unlink|check|uncheck|block|unblock|rm|info|profiles|profile|svc|sync|retry|statusline|hook');
 }
 commands[cmd]().catch((e) => {
   // die() inside a command already exited the process — only real exceptions reach here.

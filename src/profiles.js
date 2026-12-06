@@ -25,7 +25,9 @@ const listOf = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ?
 export const mcpOf = (p) => (p && p.mcp != null ? listOf(p.mcp) || [] : null);
 export const pluginsOffOf = (p) => (p ? listOf(p.plugins_off) || [] : []);
 /** A profile as a page sees it: its env with the names only. */
-export const shown = (p) => p && ({ id: p.id, name: p.name, model: p.model || '', effort: p.effort || '', env: Object.keys(parse(p.env)), third_party: thirdParty(p), mcp: mcpOf(p), plugins_off: pluginsOffOf(p) });
+export const shown = (p) => p && ({ id: p.id, name: p.name, model: p.model || '', effort: p.effort || '', env: Object.keys(parse(p.env)), third_party: thirdParty(p), mcp: mcpOf(p), plugins_off: pluginsOffOf(p), artifacts: artifactsOf(p) });
+export const ARTIFACT_VAR = 'CLAUDE_CODE_DISABLE_ARTIFACT';
+export const artifactsOf = (p) => !(p && Object.hasOwn(parse(p.env), ARTIFACT_VAR));
 export const thirdParty = (p) => Boolean(p && Object.hasOwn(parse(p.env), 'ANTHROPIC_BASE_URL'));
 export const profileById = (id) => (Number.isInteger(id) ? db.prepare('SELECT * FROM launch_profiles WHERE id = ?').get(id) : null) || null;
 export const listProfiles = () => db.prepare('SELECT * FROM launch_profiles ORDER BY name COLLATE NOCASE, id').all().map(shown);
@@ -57,8 +59,16 @@ export function profileInput(body, was = null) {
       if (typeof v !== 'string' || v.length > 4000 || v.includes('\0')) return { error: `env: the value of ${k} — text up to 4000 characters`, field: 'env' };
       env[k] = v;
     }
-    if (Object.keys(env).length > ENV_MAX) return { error: `env: at most ${ENV_MAX} variables`, field: 'env' };
+    // the switch of publishing is a field of its own: a new set of variables without it keeps it as it was
+    if (Object.hasOwn(old, ARTIFACT_VAR) && !Object.hasOwn(b.env, ARTIFACT_VAR)) env[ARTIFACT_VAR] = old[ARTIFACT_VAR];
   }
+  if (b.artifacts !== undefined) {
+    if (typeof b.artifacts !== 'boolean') return { error: 'artifacts: true or false', field: 'artifacts' };
+    if (b.artifacts) delete env[ARTIFACT_VAR];
+    else env[ARTIFACT_VAR] = '1';
+  }
+  // counted with the switch of publishing in: it is a variable of the start like the others
+  if (Object.keys(env).length > ENV_MAX) return { error: `env: at most ${ENV_MAX} variables`, field: 'env' };
   let mcp = was ? (was.mcp ?? null) : null;
   if (b.mcp !== undefined) {
     if (b.mcp === null) mcp = null;

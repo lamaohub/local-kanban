@@ -74,6 +74,17 @@ export function modelOf(d) {
   return typeof m === 'string' && /^claude-[\w.-]{1,60}$/.test(m) ? m : null;
 }
 
+export function contextOf(d) {
+  if (!modelOf(d)) return null;
+  const u = d.message.usage;
+  if (!u || typeof u !== 'object') return null;
+  const n = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
+  const split = u.cache_creation && typeof u.cache_creation === 'object' ? u.cache_creation : null;
+  const written = Math.max(n(u.cache_creation_input_tokens), split ? n(split.ephemeral_1h_input_tokens) + n(split.ephemeral_5m_input_tokens) : 0);
+  const t = n(u.input_tokens) + n(u.cache_read_input_tokens) + written;
+  return t > 0 ? t : null;
+}
+
 export const PICTURE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 export function pictureOf(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0')) return null;
@@ -606,8 +617,14 @@ async function readMore(path) {
   if (st.size > c.size) {
     await readTail(path, c, st.size, (d) => {
       const m = modelOf(d);
-      if (m) c.model = m;
+      if (m) {
+        c.model = m;
+        const t = contextOf(d);
+        if (t) c.context = { tokens: t, model: m }; // the size goes with its own model: the window is that model's
+      }
       const items = chatItems(d);
+      // a compacted conversation is small again, and how small only the next answer says — not the size from before it
+      if (items.some((it) => it.kind === 'compact')) c.context = null;
       waitStep(c.waits, d, items);
       for (const it of items) {
         // text of every result sat in memory, up to 2 KB a step, for nothing
@@ -670,7 +687,7 @@ export async function transcriptChat(path, { turns = TURNS_DEFAULT } = {}) {
   const out = shown.map((t) => ({ ...t, at: new Date(t.at).toISOString(), items: t.items.map(stepOut) }));
   const going = older.map(stepOut).filter((it) => it.running);
   const waiting = c.waits.map((w) => ({ text: w.text, at: new Date(w.at).toISOString() }));
-  return { turns: out, ...(going.length ? { going } : {}), earlier_n: Math.max(0, all.length - n), model: c.model || null, waiting };
+  return { turns: out, ...(going.length ? { going } : {}), earlier_n: Math.max(0, all.length - n), model: c.model || null, context: c.context ? { ...c.context } : null, waiting };
 }
 
 export const chatHash = (o) => createHash('sha1').update(JSON.stringify(o)).digest('hex').slice(0, 20);

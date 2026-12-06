@@ -162,7 +162,7 @@ test('Claude inside the board moves a task through the working columns without a
   for (const st of ['backlog', 'todo', 'prep', 'doing', 'ready', 'deploy', 'review']) assert.ok(free(`kb mv CK-12 ${st}`), `kb mv CK-12 ${st} asks`);
   for (const st of ['done', 'dn', 'cancelled', 'cancel', 'c']) assert.ok(!free(`kb mv CK-12 ${st}`), `kb mv CK-12 ${st} went without asking`);
   for (const cmd of ['kb done CK-12', 'kb cancel CK-12', 'kb rm CK-12']) assert.ok(!free(cmd), `${cmd} went without asking`);
-  for (const cmd of ['kb ls', 'kb take demo', 'kb review CK-12 "a note"']) assert.ok(free(cmd), `${cmd} asks`);
+  for (const cmd of ['kb ls', 'kb take demo', 'kb review CK-12 "a note"', 'kb profiles', 'kb profile board Lean', 'kb profile add Lean --mcp playwright']) assert.ok(free(cmd), `${cmd} asks`);
 });
 
 test('a tmux argument ending in ";" is read back whole, and only the separators split commands', () => {

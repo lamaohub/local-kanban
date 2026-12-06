@@ -160,7 +160,7 @@ test('CK-809: the link lines are clipped below the column heads', () => {
 test('CK-811: a start off the board shows no board skeleton and no task search', () => {
   const init = code(read('js/init.js'));
   const css = read('style.css');
-  assert.match(init, /document\.documentElement\.classList\.toggle\('boot-view', \[DASH, NOW, REVIEW, DONE, AUTO, HEALTH, CHAOS, SETTINGS, HORIZON, CALENDAR\]\.includes\(state\.slug\)\);/);
+  assert.match(init, /document\.documentElement\.classList\.toggle\('boot-view', \[DASH, NOW, REVIEW, DONE, AUTO, HEALTH, PROFILES, CHAOS, SETTINGS, HORIZON, CALENDAR\]\.includes\(state\.slug\)\);/);
   assert.match(css, /html\.booting\.boot-view #boot > \*, html\.booting\.boot-view #toolbar \{ visibility: hidden; \}/, 'the board skeleton flashes before the dashboard again');  // init.js is a module and runs after the first paint: the page's first script makes the same choice before it
   const fallback = readFileSync(fileURLToPath(new URL('../public/boot-fallback.js', import.meta.url)), 'utf8');
   const start = ({ session = null, local = {}, search = '' } = {}) => {

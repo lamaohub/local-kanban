@@ -20,7 +20,8 @@ import { USER_VARS } from './user-env.js';
 
 /** Permission modes the board offers for a background start; never one that skips the checks. */
 export const PERMISSION_MODES = ['auto', 'acceptEdits', 'manual', 'plan'];
-const KB_SAFE = ['ls', 'p', 'next', 'show', 'info', 'take', 'review', 'note', 'check', 'uncheck', 'add', 'link', 'unlink', 'block', 'unblock', 'pri', 'lbl', 'desc', 'svc', 'sync', 'retry'];
+const KB_SAFE = ['ls', 'p', 'next', 'show', 'info', 'take', 'review', 'note', 'check', 'uncheck', 'add', 'link', 'unlink', 'block', 'unblock', 'pri', 'lbl', 'desc', 'svc', 'sync', 'retry',
+  'profiles', 'profile'];
 export const MV_SAFE = ['backlog', 'todo', 'prep', 'doing', 'ready', 'deploy', 'review'];
 export const BOARD_ALLOWED = [...KB_SAFE.flatMap((c) => [`Bash(kb ${c})`, `Bash(kb ${c} *)`]), ...MV_SAFE.map((s) => `Bash(kb mv * ${s})`)];
 /** Keys a card may press in its session, beside typing text. */

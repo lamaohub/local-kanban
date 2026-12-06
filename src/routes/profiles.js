@@ -3,6 +3,7 @@ import { emit } from '../bus.js';
 import { resolveTask } from './tasks.js';
 import { PROFILES_MAX, defaultProfileId, dropProfileFiles, knownServers, listProfiles, profileById, profileInput, refreshProfileFiles, setDefaultProfile, shown } from '../profiles.js';
 import { isGuest } from '../share.js';
+import { openTune, profileTuneTask } from '../profile-tune.js';
 
 export default async function profileRoutes(app) {
   const changed = () => emit('profiles.updated', { profiles: listProfiles(), default: defaultProfileId() });
@@ -43,6 +44,14 @@ export default async function profileRoutes(app) {
     dropProfileFiles(id);
     changed();
     return { ok: true };
+  });
+  app.get('/api/profiles/tune', () => ({ task: openTune() }));
+  app.post('/api/profiles/tune', async (req, reply) => {
+    const project = req.body?.project;
+    if (typeof project !== 'string' || !project) return reply.code(400).send({ error: 'project: the slug of a project with a folder', field: 'project' });
+    const r = await profileTuneTask(app, project);
+    if (r.code) { const { code, ...body } = r; return reply.code(code).send(body); }
+    return r;
   });
   // a task's own profile; null — the project's
   app.put('/api/tasks/:id/profile', (req, reply) => {
