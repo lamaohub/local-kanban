@@ -233,6 +233,7 @@ with the same view.
 | `GET /api/projects/:slug/status` | live service statuses (local pm2 by default, or `PANEL_URL` provider) |
 | `GET /api/projects/folders` | folders on disk vs registry: `{root, unregistered, missing}` |
 | `POST /api/projects/folders` | mkdir/adopt a folder under `KB_LOCAL_ROOT` as a project |
+| `GET /api/projects/ssh-hosts` | the hosts this computer already reaches over ssh, to pick as a project's server: `{hosts: [{host, from: 'board'\|'config'\|'known', target, projects}]}` — servers of live projects first, then aliases of `~/.ssh/config` (with `Include`), then plain hosts of `known_hosts` on port 22; names only, code hosts and wildcards left out; owner only |
 | `GET /api/projects/:slug/docs` | what Claude reads before working: `{path, path_exists, docs[], skill}` |
 | `GET /api/projects/:slug/docs/:name` | the text of one of those documents (+ `real_path`) |
 | `PUT /api/projects/:slug/docs/:name` | `{text, confirm_path}` → writes it back, keeping a snapshot |

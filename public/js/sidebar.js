@@ -1,5 +1,5 @@
 
-import { buildSelect, renderBoard, selVal } from './board.js';
+import { buildSelect, closeOpenSelect, renderBoard, selVal } from './board.js';
 
 const GENERIC_DEPLOY = 'deploy';
 import { renderChaos } from './chaos.js';
@@ -22,6 +22,7 @@ import { openSearch } from './search.js';
 import { typeset } from './typeset.js';
 import { localStore, sessionStore } from './store.js';
 import { activeTotal, waitingForWord } from './ready-rules.js';
+import { attachHostPick } from './host-pick.js';
 
 function sayProjectsFailed(e) {
   const box = $('projects');
@@ -561,6 +562,8 @@ export function overlayLayer(overlay, { onClose, backdrop = true, confirmClose }
   const onKey = (e) => {
     if (e.key !== 'Escape' || openLayers[openLayers.length - 1]?.key !== overlay) return;
     e.stopImmediatePropagation();
+    // does it on the page — this listener runs before it, and one Esc asked to throw the whole wizard away
+    if (overlay.querySelector('.kbsel.open')) { closeOpenSelect(); return; }
     requestClose();
   };
   document.addEventListener('keydown', onKey, true);
@@ -892,6 +895,7 @@ function openProjectWizard() {
       $('wiz-ssh-check').onclick = checkSsh;
       $('wiz-server').oninput = () => setState('wiz-ssh-state', '');
       $('wiz-spath').oninput = () => setState('wiz-ssh-state', '');
+      attachHostPick($('wiz-server'), { placeholder: tr('pick from the list or type an address') });
     }
     const skillHost = $('wiz-skill');
     if (skillHost) {

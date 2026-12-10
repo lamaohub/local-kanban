@@ -18,6 +18,7 @@ import { snapshot } from '../task-shape.js';
 import { kick } from '../sync/worker.js';
 import { bin } from '../bin-path.js';
 import { filesProblem } from '../worktrees.js';
+import { sshHosts } from '../ssh-hosts.js';
 
 const DEFAULT_CATEGORY = 'Other';
 const LOCKED_CATEGORIES = new Set([DEFAULT_CATEGORY, 'Local']);
@@ -544,6 +545,10 @@ export default async function projectRoutes(app) {
     const r = await sshRun(`git -C "${path}" rev-parse --is-inside-work-tree`);
     return { git: !r.err && r.out === 'true' };
   });
+
+  app.get('/api/projects/ssh-hosts', async () => ({
+    hosts: sshHosts({ home: homedir(), projects: db.prepare("SELECT slug, name, server FROM projects WHERE archived = 0 AND server IS NOT NULL AND server <> '' ORDER BY position, id").all() }),
+  }));
 
   app.post('/api/projects/ssh-check', async (req, reply) => {
     const server = String(req.body?.server || '').trim();

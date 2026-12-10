@@ -5,6 +5,7 @@ import { $, DASH, api, esc, ic, seg, state, tr } from './core.js';
 import { confirmDiscard, currentProject, overlayLayer, popLayer, pushLayer, renderSidebar, renderTopbar, selectProject, styledAlert, styledConfirm } from './sidebar.js';
 import { copyText, refresh } from './sse.js';
 import { changedFields, refusalLine } from './unsaved.js';
+import { attachHostPick } from './host-pick.js';
 
 function parsePm2Services(raw) {
   if (!raw) return [];
@@ -165,6 +166,7 @@ export async function renderProjectSettings(force) {
   $('ps-pinned').checked = !!p.pinned;
   $('ps-path').value = p.path || '';
   $('ps-server').value = p.server || '';
+  attachHostPick($('ps-server'), { placeholder: tr('pick from the list or type an address') });
   $('ps-spath').value = p.server_path || '';
   $('ps-pm2').value = parsePm2Services(p.pm2_services).join(', ');
   $('ps-domain').value = p.domain || '';

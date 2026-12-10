@@ -8,6 +8,17 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.37]
+
+### Added
+
+- The SSH host field of «Add project» and of a project's settings offers the hosts this computer already reaches: the servers the board's projects use, the aliases of `~/.ssh/config` with where each leads, and the hosts ssh has connected to before. Typing filters the list; any other address is still typed in.
+
+### Fixed
+
+- Esc with a dropdown open in a window (the deploy skill of «Add project») closes the dropdown, not the whole window.
+- A dropdown opened upwards on a project's settings page no longer hides its first rows under the top bar.
+
 ## [2.0.0-beta.36]
 
 ### Fixed

@@ -45,7 +45,7 @@ test('a dropdown opens where there is room, and the wizard form is not cut off',
   const chaos = readFileSync(new URL('../public/js/chaos.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.match(core, /export function popoverPlacement\(/, 'the placement rule is gone');
-  assert.match(core, /closest\?\.\('\.modal(, \.settings-modal)?'\)/,
+  assert.match(core, /closest\?\.\('\.modal(, \.settings-modal)?(, \.projset-view)?'\)/,
     'placement stopped measuring against the dialog — a list fits the window and still leaves the modal');
   assert.match(board, /popoverPlacement\(host\.querySelector\('\.kbsel-btn'\)\)/,
     'buildSelect no longer checks for room and can reopen under the modal buttons');

@@ -2203,6 +2203,20 @@ html[data-design="v3"] .chat-form .chat-box textarea { padding: 4px 4px 2px; bor
 .kbsel-opt-r { margin-left: auto; display: inline-flex; align-items: center; flex-shrink: 0; }
 .kbsel-pin { display: inline-flex; color: var(--accent); }
 .kbsel-locked { pointer-events: none; opacity: .55; }
+.host-pick { display: block; }
+.wiz-path-row .host-pick { flex: 1; min-width: 0; }
+.host-pick > input { width: 100%; box-sizing: border-box; }
+.host-pick.has-hosts > input { padding-right: 28px; }
+.host-chev { display: none; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px;
+  padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+.host-pick.has-hosts .host-chev { display: block; }
+.host-chev:hover { color: var(--text); }
+.host-pick.open .host-chev { transform: translateY(-50%) rotate(180deg); }
+.host-list { right: 0; }
+/* a hint that does not fit beside the host goes to a line of its own (390/320), cut only if longer than the list */
+.host-opt { flex-wrap: wrap; gap: 0 10px; }
+.host-name { flex: none; }
+.host-hint { max-width: 100%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; font-weight: 400; }
 .chip-sel { flex: 0 0 auto; }
 .chip-sel .kbsel-btn { width: auto; height: 30px; }
 .set-sel { min-width: 172px; flex-shrink: 0; }

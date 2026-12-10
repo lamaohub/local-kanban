@@ -850,6 +850,11 @@ const I18N_RU = {
   'sounds missed:': 'пропущено звуков:',
   'ssh alias or address': 'алиас/адрес для ssh',
   'SSH host': 'SSH-хост',
+  'on the board:': 'на доске:',
+  'connected before': 'уже подключались',
+  'from ~/.ssh/config': 'из ~/.ssh/config',
+  'known SSH hosts': 'знакомые SSH-хосты',
+  'pick from the list or type an address': 'выбери из списка или впиши адрес',
   'Stalled': 'Висит',
   'Start screen': 'Стартовый экран',
   'Start working': 'Начать работу',
@@ -2360,7 +2365,7 @@ export function $(id) { return document.getElementById(id); }
 
 export function popoverPlacement(anchor, { flipBelow = 200, floor = 120, gap = 10 } = {}) {
   const r = anchor.getBoundingClientRect();
-  const box = anchor.closest?.('.modal, .settings-modal')?.getBoundingClientRect();
+  const box = anchor.closest?.('.modal, .settings-modal, .projset-view')?.getBoundingClientRect();
   const below = Math.min(window.innerHeight, box ? box.bottom : Infinity) - r.bottom - gap;
   const above = r.top - Math.max(0, box ? box.top : 0) - gap;
   const openUp = below < flipBelow && above > below;
