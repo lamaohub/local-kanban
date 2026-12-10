@@ -14,6 +14,7 @@ before(async () => {
 });
 after(() => rmSync(process.env.KB_DATA_DIR, { recursive: true, force: true }));
 
+const CALM = () => [1, 1, 1];
 const fakeLoop = () => {
   let p95 = 0;
   return { set: (v) => { p95 = v; }, get count() { return 100; }, percentile: (q) => (q >= 95 ? p95 : p95 / 4) * 1e6, get max() { return p95 * 2e6; }, reset() {} };
@@ -23,7 +24,7 @@ test('answers are timed by route template, the event stream is not, and a slow m
   let clock = 1_000_000;
   const logged = [];
   const loop = fakeLoop();
-  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: loop });
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: loop, loadavg: CALM });
   const app = Fastify();
   app.addHook('onResponse', watch.onResponse);
   let wait = 0;
@@ -55,8 +56,7 @@ test('answers are timed by route template, the event stream is not, and a slow m
   clock += W.WINDOW_MS;
   watch.tick();
   assert.equal(logged.length, 1, 'every slow minute was its own record');
-  clock += W.LOG_EVERY_MS;
-  watch.tick();
+  for (let m = 0; m < W.LOG_EVERY_MS / W.WINDOW_MS; m++) { clock += W.WINDOW_MS; watch.tick(); } // minute by minute, as the timer ticks
   assert.equal(logged.length, 2);
   const v = watch.view();
   assert.equal(v.slow, true);
@@ -69,7 +69,7 @@ test('answers are timed by route template, the event stream is not, and a slow m
 test('an answer slower than ROUTE_SLOW_MS is named in the log; only an hour of minutes is kept', () => {
   let clock = 0;
   const logged = [];
-  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop() });
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop(), loadavg: CALM });
   watch.onResponse({ method: 'GET', routeOptions: { url: '/api/now' } }, { elapsedTime: W.ROUTE_SLOW_MS + 1, getHeader: () => 'application/json' });
   clock += W.WINDOW_MS;
   watch.tick();
@@ -114,7 +114,7 @@ test('the line of «Health» says the figures in words, the accent only for a sl
 test('an answer long by design is timed but makes no minute slow; unknown addresses are not counted', async () => {
   let clock = 0;
   const logged = [];
-  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop() });
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop(), loadavg: CALM });
   for (const k of ['GET /api/health', 'GET /api/update-check', 'POST /api/tasks/:id/chat', 'GET /api/tasks/:id/branch']) {
     const [method, url] = k.split(' ');
     watch.onResponse({ method, routeOptions: { url } }, { elapsedTime: W.ROUTE_SLOW_MS * 2, getHeader: () => 'application/json' });
@@ -136,7 +136,7 @@ test('an answer long by design is timed but makes no minute slow; unknown addres
   for (const k of W.WAITS) assert.ok(!W.HELD_OPEN.has(k));
   // the routes named are the board's own templates
   const { readFileSync } = await import('node:fs');
-  const src = ['health', 'system', 'chat', 'branch', 'voice'].map((f) => readFileSync(new URL(`../src/routes/${f}.js`, import.meta.url), 'utf8')).join('\n');
+  const src = ['health', 'system', 'chat', 'branch', 'voice', 'projects'].map((f) => readFileSync(new URL(`../src/routes/${f}.js`, import.meta.url), 'utf8')).join('\n');
   for (const k of W.WAITS) {
     const [method, url] = k.split(' ');
     assert.ok(src.includes(`app.${method.toLowerCase()}('${url}'`), `no route ${k}`);
@@ -196,4 +196,81 @@ test('the chat and the terminal time their steps for the record', () => {
     const src = readFileSync(new URL(f, import.meta.url), 'utf8');
     assert.match(src, /await timed\(req, 'terminal', taskTerminal\(/, `${f} does not time its look at tmux`);
   }
+});
+
+// «GET /api/live 1018540 ms»), a Mac at a load of 30–290 on 10 cores, the marks of «shipped» asked for in the background
+test('a minute the process stood still in, or on an overloaded Mac, is kept for «Health» but is not the board\'s error', () => {
+  const cpu = { user: 0, system: 0 };
+  const cpuUsage = (was) => (was ? { user: cpu.user - was.user, system: cpu.system - was.system } : { ...cpu });
+  let max = 50;
+  const loop = { get count() { return 100; }, percentile: () => 22e6, get max() { return max * 1e6; }, reset() {} };
+  let load = [1, 1, 1];
+  let clock = 0;
+  const logged = [];
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: loop, loadavg: () => load, cores: 10, cpuUsage });
+  const slowAnswer = (took) => watch.onResponse({ method: 'GET', routeOptions: { url: '/api/live' } }, { elapsedTime: took, getHeader: () => 'application/json' });
+  // the Mac slept: the timer of the minute fires 18 minutes later, the answer that spanned the sleep took as long
+  slowAnswer(1_018_540); max = 1_065_152;
+  clock += 1_095_000;
+  let win = watch.tick();
+  assert.equal(win.paused, true);
+  assert.equal(logged.length, 0, 'the sleep of the Mac was written down as a slow board');
+  assert.equal(watch.view().slow, false);
+  assert.deepEqual(watch.view().slowest, [], 'the sleep stood in «Health» as the slowest answer of the hour');
+  // stopped within the minute: one turn of the loop of 66 s, the board's CPU near zero (the record of 20.11)
+  max = 66_706; slowAnswer(30_000);
+  clock += 73_000;
+  assert.equal(watch.tick().paused, true);
+  assert.equal(logged.length, 0);
+  // the same stall with the board's CPU behind it is the board's own: written down, named as one stall
+  max = 6_333; slowAnswer(6_683);
+  cpu.user += 40_000_000; // 40 s of the board's own CPU this minute
+  clock += W.WINDOW_MS;
+  win = watch.tick();
+  assert.equal(win.paused, undefined);
+  assert.equal(logged.length, 1, 'a board busy for seconds was not logged');
+  assert.match(logged[0][2], /stood still once for 6333 ms/);
+  // an overloaded Mac (the record of 04.12: load 272 on 10 cores, the board at 4 % of a core)
+  max = 50; load = [272.3, 200, 150];
+  const minutes = (n) => { let w; for (let m = 0; m < n; m++) { clock += W.WINDOW_MS; w = watch.tick(); } return w; };
+  minutes(W.LOG_EVERY_MS / W.WINDOW_MS - 1);
+  slowAnswer(24_731);
+  win = minutes(1);
+  assert.equal(win.mac_busy, true);
+  assert.equal(logged.length, 1, 'an overloaded Mac was written down as a slow board');
+  const v = watch.view();
+  assert.equal(v.slow, false);
+  assert.equal(v.mac_busy, true);
+  assert.equal(v.slowest[0].max, 24_731, 'the hour still shows what the overload did');
+  // just under the line it is the board's again
+  load = [W.MAC_BUSY_PER_CORE * 10 - 0.1, 1, 1];
+  minutes(W.LOG_EVERY_MS / W.WINDOW_MS - 1);
+  slowAnswer(2500);
+  minutes(1);
+  assert.equal(logged.length, 2);
+});
+
+test('the marks of «shipped» are long by design: asked for in the background, they make no minute slow', () => {
+  let clock = 0;
+  const logged = [];
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop(), loadavg: CALM });
+  watch.onResponse({ method: 'GET', routeOptions: { url: '/api/shipped' } }, { elapsedTime: 27_157, getHeader: () => 'application/json' });
+  clock += W.WINDOW_MS;
+  const win = watch.tick();
+  assert.equal(win.routes[0].waits, true);
+  assert.equal(logged.length, 0);
+  // and the page does ask for them quietly — if it waited on them, they would not be a background mark
+  const board = readFileSync(new URL('../public/js/board.js', import.meta.url), 'utf8');
+  assert.match(board, /api\('GET', `\/api\/shipped[^\n]*\{ quiet: true \}\)/);
+});
+
+test('«Health» says an overloaded Mac in words, in the dictionary, without the accent of a slow board', async () => {
+  const { loadWords } = await import('../public/js/health-rules.js');
+  const core = readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8');
+  const said = [];
+  const tr = (s) => { said.push(s); return s; };
+  const w = loadWords({ minutes: 2, slow: false, mac_busy: true, last: { loop: { p95: 22 }, machine: { load: [272.3, 1, 1], cores: 10 } }, slowest: [] }, { tr, fmtNum: (n, d) => Number(n).toFixed(d) });
+  assert.equal(w.slow, false);
+  assert.match(w.text, /The Mac is overloaded \(load 272 on 10 cores\)/);
+  for (const s of new Set(said)) assert.ok(core.includes(`'${s}':`), `no Russian for «${s}»`);
 });

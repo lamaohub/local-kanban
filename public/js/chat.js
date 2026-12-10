@@ -991,7 +991,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     const typed = ask.querySelector('.ask-other')?.value || c.screenLeft || '';
     c.screenLeft = '';
     ask.classList.add('form');
-    const tabs = ch.tabs.length ? `<div class="ask-q-head">${ch.tabs.map((t) => `<span class="ask-tab${t.done ? ' done' : ''}">${esc(t.label)}</span>`).join(' · ')}</div>` : '';
+    const tabs = ch.tabs.length ? `<div class="ask-q-head">${ch.tabs.map((t) => `<span class="ask-tab${t.done ? ' done' : ''}${t.current ? ' now' : ''}">${esc(t.label)}</span>`).join(' · ')}</div>` : '';
     const opts = ch.options.map((o) => (o.other
       ? `<div class="ask-opt ask-opt-other"><span>${esc(tr('Something else'))}:</span><textarea class="ask-other" rows="1" placeholder="${esc(tr('Your own answer'))}"></textarea>`
         + `<button type="button" class="btn-primary ask-other-go" data-n="${o.n}">${esc(tr('Answer'))}</button></div>`

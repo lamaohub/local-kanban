@@ -8,6 +8,14 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.36]
+
+### Fixed
+
+- A sync failure is no longer left «unanswered» for good when a newer change of the same task replaced the failed one: the newer one answers it when it goes through.
+- The error log no longer writes the board down as slow for a minute the Mac was asleep in, or for a minute on an overloaded Mac; Health says the Mac is overloaded instead. The marks «in main / in a branch», asked for in the background, no longer count as slow answers, and a single long stall of the board is named as such rather than blaming the routes that waited behind it.
+- A question Claude Code 2.1.341 asks in its terminal reads right in the chat again: its row of tabs no longer turns into the question's text or goes missing, the tab open in the terminal is the one marked in the chat, and «Type something else» is the field of your own answer, not an option to press.
+
 ## [2.0.0-beta.35]
 
 ### Fixed

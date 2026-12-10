@@ -235,3 +235,57 @@ test('the chat reads a question cut at the top of the window again with the hist
   assert.equal((await wholeChoice(window, async () => null)).text, screenQuestion(window).text);
   assert.equal(await wholeChoice('no question here', async () => history), null);
 });
+
+// no box and no arrows; its free answer is «Type something else». The layout of a screen captured live at 87 columns
+// (an AskUserQuestion of four questions, three answered), with English words in place of the owner's. The chat put the row
+// into the question's text («Ask IB-1166 IB-801 IB-828 IB-730 Submit»), lost the tabs once one was answered, and drew the
+// free answer as an option to press.
+const WIDE = '─'.repeat(87);
+const NEW_TABS = (row) => [
+  '  We have two more to settle.\x1b[38;5;246m · summary\x1b[39m',
+  '',
+  WIDE,
+  row,
+  '',
+  '  \x1b[2m│\x1b[0m CK-730 (the speed of a heavy 4K edit): finding faces got faster (126 → 116 s), finding the',
+  '  \x1b[2m│\x1b[0m cuts did not — every speed-up changed the cuts themselves. What to do?',
+  '  \x1b[38;5;153m❯\x1b[39m \x1b[38;5;246m1.\x1b[39m \x1b[38;5;153mAccept it (Recommended)\x1b[39m',
+  '       \x1b[38;5;246mHeavy 4K clips are rare; the cuts stay as they are.\x1b[39m',
+  '    \x1b[38;5;246m2.\x1b[39m Speed the cuts up',
+  '       \x1b[38;5;246mFind the cuts faster even if they change a little; the task stays \x1b[39m',
+  '       \x1b[38;5;246mopen.\x1b[39m',
+  '    \x1b[38;5;246m3. Type something else\x1b[39m',
+  '',
+  '  \x1b[38;5;246m↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel\x1b[39m',
+  '\x1b[38;5;244m─────────────────────────────────────────────────────────────────────────────\x1b[39m \x1b[38;5;244mCK-1270\x1b[39m \x1b[38;5;244m─',
+  '',
+].join('\n');
+
+test('the tabs of Claude Code 2.1.341: answered ones, the open one, none answered yet — never the words of the question', () => {
+  const q = screenQuestion(NEW_TABS('  \x1b[1mAsk\x1b[0m  CK-1166 ✔   CK-801 ✔   CK-828 ✔  \x1b[1;7m CK-730 \x1b[0m  Submit'));
+  assert.deepEqual(q.tabs, [{ label: 'CK-1166', done: true }, { label: 'CK-801', done: true }, { label: 'CK-828', done: true },
+    { label: 'CK-730', done: false, current: true }, { label: 'Submit', done: false }]);
+  assert.equal(q.text, 'CK-730 (the speed of a heavy 4K edit): finding faces got faster (126 → 116 s), finding the cuts did not — every speed-up changed the cuts themselves. What to do?');
+  assert.deepEqual(q.options.map((o) => [o.n, o.label, Boolean(o.other)]), [[1, 'Accept it (Recommended)', false], [2, 'Speed the cuts up', false], [3, 'Type something else', true]]);
+  assert.equal(q.options[1].note, 'Find the cuts faster even if they change a little; the task stays open.');
+  const first = screenQuestion(NEW_TABS('  \x1b[1mAsk\x1b[0m \x1b[1;7m CK-1166 \x1b[0m  CK-801   CK-828   CK-730   Submit'));
+  assert.deepEqual(first.tabs.map((t) => [t.label, t.done, Boolean(t.current)]),
+    [['CK-1166', false, true], ['CK-801', false, false], ['CK-828', false, false], ['CK-730', false, false], ['Submit', false, false]]);
+  assert.doesNotMatch(first.text, /Ask|Submit/);
+  // the same screen without its attributes (a plain capture) still has its tabs, only not which is open
+  const plain = screenQuestion(NEW_TABS('  Ask  CK-1166   CK-801 ✔   Submit').replace(/\x1b\[[0-9;]*m/g, ''));
+  assert.deepEqual(plain.tabs, [{ label: 'CK-1166', done: false }, { label: 'CK-801', done: true }, { label: 'Submit', done: false }]);
+  // the open tab of the old row is the reversed one as well
+  const old = screenQuestion(ASKED.replace('←  ☐ Steps  ☐ Wizard', '←  \x1b[7m☐ Steps\x1b[0m  ☐ Wizard'));
+  assert.deepEqual(old.tabs[0], { label: 'Steps', done: false, current: true });
+  assert.equal(old.tabs.filter((t) => t.current).length, 1);
+});
+
+test('a question of 2.1.341 taller than the window is read whole from the history, its row of tabs with no ✔ too', async () => {
+  const tall = NEW_TABS('  \x1b[1mAsk\x1b[0m \x1b[1;7m CK-1166 \x1b[0m  CK-801   Submit');
+  const lines = tall.split('\n');
+  const window = lines.slice(5).join('\n'); // the window starts inside the question: its top is in the history
+  const q = await wholeChoice(window, async () => tall);
+  assert.deepEqual(q.tabs.map((t) => t.label), ['CK-1166', 'CK-801', 'Submit'], 'the whole question was not taken: its tab row read as other words');
+  assert.match(q.text, /^CK-730/);
+});

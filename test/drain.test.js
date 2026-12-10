@@ -107,3 +107,36 @@ test('an op that never succeeded stays unresolved', async () => {
   const open = db.prepare('SELECT resolved_at FROM app_errors WHERE resolved_at IS NULL').all();
   assert.equal(open.length, 1, 'the entry stays unresolved — as it should, there is still something to fix');
 });
+
+// left its failure «unanswered» for good — it hung on an op that no longer exists. The newer op carries it now.
+test('the failure of a replaced op is answered by the op that replaced it', async () => {
+  db.exec('DELETE FROM app_errors');
+  const failing = (row) => { throw new Error('Post "https://api.github.com/graphql": net/http: TLS handshake timeout'); };
+  const open = () => db.prepare('SELECT op_id FROM app_errors WHERE resolved_at IS NULL').all();
+  enqueue('update_issue', tasks.a, { title: 'one' });
+  await drain({ handler: failing });
+  assert.equal(open().length, 1);
+  enqueue('update_issue', tasks.a, { title: 'two' }); // the title changed again while the first copy waited
+  const [{ id }] = rows();
+  assert.deepEqual(open(), [{ op_id: id }], 'the failure still hangs on the deleted op');
+  // make it due and let it through
+  db.prepare("UPDATE sync_queue SET next_attempt_at = datetime('now', '-1 second')").run();
+  await drain({ handler: async () => {} });
+  assert.equal(rows().length, 0);
+  assert.equal(open().length, 0, 'the failure stayed unanswered after the newer op went through');
+  // a close replaced by a reopen: the same
+  enqueue('close_issue', tasks.b, {});
+  await drain({ handler: failing });
+  enqueue('reopen_issue', tasks.b, {});
+  db.prepare("UPDATE sync_queue SET next_attempt_at = datetime('now', '-1 second')").run();
+  await drain({ handler: async () => {} });
+  assert.equal(open().length, 0);
+  // another task's or another kind's failure stays where it was
+  enqueue('set_status', tasks.a, { status: 'doing' });
+  await drain({ handler: failing });
+  enqueue('set_status', tasks.b, { status: 'doing' });
+  const before = open();
+  assert.equal(before.length, 1);
+  enqueue('set_labels', tasks.a, { labels: [] });
+  assert.deepEqual(open(), before, 'a failure moved to an op of another kind or task');
+});

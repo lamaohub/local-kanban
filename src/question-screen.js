@@ -8,7 +8,10 @@ const DEEPER = 3; // a row of an option goes deeper than its number
 const WRAP_SLACK = 4;
 const ABOVE_MAX = 200; // rows of a question over its options: a tall one comes from the history over the window
 const HINTS = 3; // rows that may stand under the options of a dialog without a footer
-const INPUT_OPTION = /^(Type something\.?|No, keep planning)$/i; // an option that takes the person's own words
+const INPUT_OPTION = /^(Type something(?: else)?\.?|No, keep planning)$/i; // an option that takes the person's own words
+const BOXED_TABS = /[☐☒☑✔]/; // the row of tabs up to 2.1.340: «←  ☐ Steps  ✔ Wizard  ✔ Submit  →»
+const NAMED_TABS = /^(?!│)\S.*\s{2,}Submit$/; // since 2.1.341: «Ask  Steps ✔   Wizard  Submit»
+const REVERSED = /\x1b\[((?:\d+;)*7(?:;\d+)*)m([^\x1b]*)/; // SGR 7: the tab open now
 const ESCAPE = /\x1b\[([0-9;:]*)m|\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]/g;
 
 /** A captured row without its escapes, and whether all its words are drawn faint (null: no escapes in the row). */
@@ -35,6 +38,24 @@ function readRow(row) {
   take(row.slice(last));
   return { text, faint: faint && !bright };
 }
+/** The tabs of a row over the question (`raw` — with its escapes): [{label, done, current?}], or null — not a row of tabs. */
+function tabsOf(text, raw) {
+  const t = text.trim();
+  const boxed = t.replace(/^←\s*|\s*→$/g, '').split(/\s{2,}/).map((c) => c.match(TAB)).filter(Boolean);
+  let tabs;
+  if (boxed.length) tabs = boxed.map((m) => ({ label: m[2].trim(), done: m[1] !== '☐' }));
+  else if (NAMED_TABS.test(t)) {
+    const cells = t.split(/\s{2,}/);
+    if (cells[0] === 'Ask') cells.shift(); // the dialog's title, not a question
+    tabs = cells.map((c) => { const m = c.match(/^(.*?)\s*([✔✓☒☑])?$/); return { label: m[1], done: Boolean(m[2]) }; });
+  } else if (BOXED_TABS.test(t)) tabs = []; // a box with no tab to read: still not words of the question
+  else return null;
+  const now = String(raw ?? '').match(REVERSED)?.[2].replace(/^[☐☒☑✔✓]\s*|\s*[✔✓☒☑]$/g, '').trim();
+  const open = now ? tabs.find((x) => x.label === now) : null;
+  if (open) open.current = true;
+  return tabs;
+}
+
 /** A screen captured with its attributes, as plain text. */
 export const plainScreen = (screen) => String(screen ?? '').split('\n').map((l) => readRow(l).text).join('\n');
 
@@ -60,7 +81,8 @@ function footless(lines, indent) {
     choice the screen shows above its footer, or null — no footer, or no numbered options over it. `cut` — its question
     goes on over the top of the screen; `ruled` — read whole, up to the rule over the dialog. */
 export function screenQuestion(screen) {
-  const rows = String(screen ?? '').split('\n').map(readRow);
+  const raws = String(screen ?? '').split('\n');
+  const rows = raws.map(readRow);
   const lines = rows.map((r) => r.text.replace(/\s+$/, ''));
   // a screen captured with its attributes: a row is faint or bright; one without them (plain text) — unknown (null)
   const attrs = rows.some((r) => r.faint !== null);
@@ -98,7 +120,7 @@ export function screenQuestion(screen) {
   // rule of the input box or Claude's «---» over other words)
   const bar = (l) => /^\s*│/.test(l);
   const cut = j < 0 && bar(lines[0] ?? '');
-  const ruled = j >= 0 && RULE.test(lines[j]) && above.some(bar) && above.every((l) => !l.trim() || bar(l) || /[☐☒☑✔]/.test(l));
+  const ruled = j >= 0 && RULE.test(lines[j]) && above.some(bar) && above.every((l) => !l.trim() || bar(l) || tabsOf(l, ''));
   if (above.length && !(j >= 0 && RULE.test(lines[j]))) { // no rule over it: only the block right over the options
     while (above.length && !above.at(-1).trim()) above.pop();
     const gap = above.map((l) => !l.trim()).lastIndexOf(true);
@@ -118,11 +140,8 @@ export function screenQuestion(screen) {
   for (const [k, l] of above.entries()) {
     const f = faint[aboveFrom + k];
     const t = l.trim();
-    if (!tabs.length && !paras.length && !para && /[☐☒☑✔]/.test(t)) {
-      tabs = t.replace(/^←\s*|\s*→$/g, '').split(/\s{2,}/).map((c) => c.match(TAB)).filter(Boolean)
-        .map((m) => ({ label: m[2].trim(), done: m[1] !== '☐' }));
-      continue;
-    }
+    const row = !tabs.length && !paras.length && !para ? tabsOf(t, raws[aboveFrom + k]) : null;
+    if (row) { tabs = row; continue; }
     const words = l.replace(/^\s*│ ?/, '').trim();
     if (!words) { if (para) paras.push(para); para = ''; prevText = ''; continue; }
     // the terminal's own wraps are put back together; a row that ended short ended there in the question too

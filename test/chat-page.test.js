@@ -634,7 +634,7 @@ test('two refused messages come back to the field in the order they were sent, w
 // suite green (the source was only matched by its words).
 test('a choice off the screen: a row presses its number, an answer of one\'s own its number and then the words', async () => {
   const sent = [];
-  const choice = { tabs: [], text: 'Pick one?', multi: false, options: [{ n: 1, label: 'A', note: '', cursor: true }, { n: 2, label: 'B', note: 'about B', cursor: false }, { n: 3, label: 'Type something.', note: '', cursor: false, other: true }] };
+  const choice = { tabs: [{ label: 'Steps', done: true }, { label: 'Wizard', done: false, current: true }, { label: 'Submit', done: false }], text: 'Pick one?', multi: false, options: [{ n: 1, label: 'A', note: '', cursor: true }, { n: 2, label: 'B', note: 'about B', cursor: false }, { n: 3, label: 'Type something.', note: '', cursor: false, other: true }] };
   const data = { ...answer, send: true, state: 'question', question: 'Pick one?\n❯ 1. A\n  2. B\nEsc to cancel', choice };
   const p = page();
   const ask = p.box.kids['.chat-ask'];
@@ -651,6 +651,7 @@ test('a choice off the screen: a row presses its number, an answer of one\'s own
   const c = chatModule(async (method, url, body) => { if (method === 'POST') { sent.push([url, body]); return { ok: true }; } return structuredClone(data); }, { requestAnimationFrame: () => 0 })(p.box, { key: 'CH-1' });
   await c.flight;
   assert.match(ask.html, /data-n="2"/, 'the choice was not drawn as rows');
+  assert.match(ask.html, /<span class="ask-tab done">Steps<\/span> · <span class="ask-tab now">Wizard<\/span> · <span class="ask-tab">Submit<\/span>/, 'the open tab is not told from the others');
   const rows = ask.querySelectorAll('.ask-pick');
   assert.deepEqual([...rows].map((b) => b.dataset.n), ['1', '2']);
   await rows[1].onclick();

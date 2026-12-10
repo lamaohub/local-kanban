@@ -439,13 +439,22 @@ export function nextTaskNo(projectId) {
 
 export function enqueue(op, taskId, payload) {
   if (!syncConfigured()) return;
+  const replaced = [];
+  const drop = (where, ...args) => {
+    for (const r of db.prepare(`SELECT id FROM sync_queue WHERE ${where}`).all(...args)) replaced.push(r.id);
+    db.prepare(`DELETE FROM sync_queue WHERE ${where}`).run(...args);
+  };
   if (taskId && ['set_status', 'set_priority', 'set_blocked', 'set_labels', 'update_issue'].includes(op)) {
-    db.prepare('DELETE FROM sync_queue WHERE task_id = ? AND op = ?').run(taskId, op);
+    drop('task_id = ? AND op = ?', taskId, op);
   }
   // A close and a reopen of one issue cancel out: only the latest of them still means anything.
   if (taskId && (op === 'close_issue' || op === 'reopen_issue')) {
-    db.prepare("DELETE FROM sync_queue WHERE task_id = ? AND op IN ('close_issue', 'reopen_issue')").run(taskId);
+    drop("task_id = ? AND op IN ('close_issue', 'reopen_issue')", taskId);
   }
-  db.prepare('INSERT INTO sync_queue (task_id, op, payload) VALUES (?, ?, ?)')
+  const info = db.prepare('INSERT INTO sync_queue (task_id, op, payload) VALUES (?, ?, ?)')
     .run(taskId, op, JSON.stringify(payload));
+  if (replaced.length) {
+    db.prepare(`UPDATE app_errors SET op_id = ? WHERE op_id IN (${replaced.map(() => '?').join(',')})`)
+      .run(info.lastInsertRowid, ...replaced);
+  }
 }

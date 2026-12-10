@@ -147,6 +147,10 @@ export function loadWords(v, { tr, fmtNum }) {
   if (v.worst?.loop && v.minutes > 1) text += `; ${tr('the worst minute of the hour — {ms}').replace('{ms}', msw(v.worst.loop.p95))}`;
   text += '.';
   if (v.slow) text += ` ${tr('That is slow — the error log has a record of it.')}`;
+  else if (v.mac_busy && v.last.machine) {
+    text += ` ${tr('The Mac is overloaded (load {load} on {cores} cores) — everything answers slowly, not only the board; the error log keeps no record of it.')
+      .replace('{load}', fmtNum(v.last.machine.load[0], 0)).replace('{cores}', fmtNum(v.last.machine.cores, 0))}`;
+  }
   const slowest = (v.slowest || []).filter((r) => r.max >= SLOW_ANSWER_SHOWN_MS && !r.waits);
   const routes = slowest.length ? `${tr('Slowest answers this hour:')} ${slowest.map((r) => `${r.route} ${sec(r.max)}`).join(', ')}` : '';
   return { slow: Boolean(v.slow), text, routes };

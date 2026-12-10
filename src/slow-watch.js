@@ -8,6 +8,8 @@ export const ROUTE_SLOW_MS = 2000;
 export const LOG_EVERY_MS = 10 * 60_000;
 export const WINDOWS_KEPT = 60;
 export const ROUTES_SHOWN = 5;
+export const PAUSE_MS = 10_000;
+export const MAC_BUSY_PER_CORE = 3;
 const STREAM = /^text\/event-stream/i;
 /* Answers that are held open on purpose — not slow: the stream of events (its headers go by `raw.writeHead`, so the reply
    does not know its type) and the long poll of a hook waiting for the person's answer (up to POLL_HOLD_MS, 25 s). */
@@ -16,7 +18,9 @@ export const WAITS = new Set(['GET /api/health', 'GET /api/health/stands', 'GET 
   'POST /api/update', 'POST /api/launch', 'POST /api/tasks/:id/chat', 'POST /api/tasks/:id/chat/queue/:itemId/now',
   // the branch of a task's copy asks GitHub of its pull request (gh, up to 20 s); a pull request pushes and asks gh
   'GET /api/tasks/:id/branch', 'POST /api/tasks/:id/pr',
-  'POST /api/voice/warm', 'POST /api/voice']);
+  'POST /api/voice/warm', 'POST /api/voice',
+  // (`quiet`, nothing on the page waits for it); 48 of 176 records of slow minutes on the owner's board were only this
+  'GET /api/shipped']);
 
 const ms = (ns) => Math.round(ns / 1e6);
 const STEPS = Symbol('slow-watch.steps');
@@ -66,6 +70,12 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
       .sort((a, b) => b.max - a.max).slice(0, ROUTES_SHOWN);
     const used = cpuUsage(cpuAt); // µs of this process since the minute began
     const load = loadavg().map((x) => Math.round(x * 100) / 100);
+    const loopMax = loop.count ? ms(loop.max) : 0;
+    // the longest the process stood still: one turn of its loop, or the minute itself coming late (the timer of a Mac
+    // asleep fires when it wakes). The board's own CPU in the minute tells a busy board from one that was not running
+    const stall = Math.max(loopMax, at - started - WINDOW_MS);
+    const paused = stall >= PAUSE_MS && (used.user + used.system) / 1000 < stall / 2;
+    const macBusy = load[0] >= MAC_BUSY_PER_CORE * cores;
     const win = {
       at, seconds: Math.round((at - started) / 1000),
       loop: loop.count ? { p50: ms(loop.percentile(50)), p95: ms(loop.percentile(95)), max: ms(loop.max) } : null,
@@ -74,6 +84,8 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
       // the Mac's load (1, 5, 15 minutes) on its cores, and the share of one core the board took this minute (%)
       machine: { load, cores },
       cpu: at > started ? Math.round(((used.user + used.system) / 1000 / (at - started)) * 100) : null,
+      ...(paused ? { paused: true } : {}),
+      ...(macBusy ? { mac_busy: true } : {}),
     };
     loop.reset();
     routes = new Map();
@@ -83,10 +95,12 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
     if (windows.length > WINDOWS_KEPT) windows.shift();
     const slowLoop = win.loop && win.loop.p95 > LOOP_P95_MS;
     const slowRoutes = top.filter((r) => r.max > ROUTE_SLOW_MS && !r.waits);
-    if ((slowLoop || slowRoutes.length) && at - loggedAt >= LOG_EVERY_MS) {
+    if ((slowLoop || slowRoutes.length) && !paused && !macBusy && at - loggedAt >= LOG_EVERY_MS) {
       loggedAt = at;
+      const stood = !slowLoop && win.loop && win.loop.max > ROUTE_SLOW_MS;
       const what = [
         slowLoop ? `the event loop waited ${win.loop.p95} ms at p95 (max ${win.loop.max} ms)` : null,
+        stood ? `the event loop stood still once for ${win.loop.max} ms — the answers of that moment waited behind it` : null,
         slowRoutes.length ? `answers slower than ${ROUTE_SLOW_MS / 1000} s: ${slowRoutes.map((r) => `${r.route} ${r.max} ms`).join(', ')}` : null,
         `the Mac's load ${load[0]} on ${cores} cores, the board took ${win.cpu ?? '?'}% of a core`,
       ].filter(Boolean).join('; ');
@@ -98,9 +112,11 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
   /** What «Health» shows: the last minute, the worst minute of the hour, and the slowest routes of the hour. */
   function view() {
     const last = windows.at(-1) || null;
-    const worst = windows.reduce((w, x) => (x.loop && (!w || x.loop.p95 > w.loop.p95) ? x : w), null);
+    // a minute the process stood still in has the pause in its figures, not the board's speed
+    const awake = windows.filter((w) => !w.paused);
+    const worst = awake.reduce((w, x) => (x.loop && (!w || x.loop.p95 > w.loop.p95) ? x : w), null);
     const byRoute = new Map();
-    for (const w of windows) for (const r of w.routes) {
+    for (const w of awake) for (const r of w.routes) {
       const b = byRoute.get(r.route);
       if (!b || r.max > b.max) byRoute.set(r.route, { route: r.route, max: r.max, at: w.at, ...(r.waits ? { waits: true } : {}) });
     }
@@ -109,7 +125,8 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
       limits: { loop_p95_ms: LOOP_P95_MS, route_ms: ROUTE_SLOW_MS, window_s: WINDOW_MS / 1000 },
       minutes: windows.length,
       last, worst: worst ? { at: worst.at, loop: worst.loop } : null, slowest,
-      slow: Boolean(last && ((last.loop && last.loop.p95 > LOOP_P95_MS) || last.routes.some((r) => r.max > ROUTE_SLOW_MS && !r.waits))),
+      slow: Boolean(last && !last.paused && !last.mac_busy && ((last.loop && last.loop.p95 > LOOP_P95_MS) || last.routes.some((r) => r.max > ROUTE_SLOW_MS && !r.waits))),
+      ...(last?.mac_busy ? { mac_busy: true } : {}),
     };
   }
 

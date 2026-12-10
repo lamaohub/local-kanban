@@ -1359,6 +1359,7 @@ const I18N_RU = {
   'The board kept its work waiting up to {ms} in the last minute': 'За последнюю минуту доска задерживала работу до {ms}',
   'the worst minute of the hour — {ms}': 'худшая минута за час — {ms}',
   'That is slow — the error log has a record of it.': 'Это медленно — запись есть в журнале ошибок.',
+  'The Mac is overloaded (load {load} on {cores} cores) — everything answers slowly, not only the board; the error log keeps no record of it.': 'Мак перегружен (загрузка {load} на {cores} ядер) — медленно отвечает всё, не только доска; в журнал ошибок это не пишется.',
   'Slowest answers this hour:': 'Самые медленные ответы за час:',
   'ms': 'мс',
   'Could not measure the instructions of the projects.': 'Не удалось измерить инструкции проектов.',
