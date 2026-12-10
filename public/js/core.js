@@ -1725,7 +1725,7 @@ const I18N_RU = {
   'Choose option 2': 'Выбрать вариант 2',
   'Choose option 3': 'Выбрать вариант 3',
   'Shift+Tab — switch the permission mode': 'Shift+Tab — сменить режим прав',
-  'Claude has not worked in this folder before: first it asks whether to trust it — answer 1 or ↵.': 'Claude ещё не работал в этой папке: сначала он спросит, доверять ли ей, — ответь 1 или ↵.',
+  'Claude has not worked in this folder before and asks whether to trust it — the board answers «Yes» itself. If the question stays, pick «Yes, I trust this folder» with ↑/↓ and press ↵: ↵ on «No, exit» closes Claude.': 'Claude ещё не работал в этой папке и спрашивает, доверять ли ей, — доска сама ответит «Да». Если вопрос не ушёл, выбери «Yes, I trust this folder» стрелками ↑/↓ и нажми ↵: ↵ на «No, exit» закроет Claude.',
   "Claude inside the board starts in the folder of one project — open that project's board and press ▶ there.": 'Claude внутри доски запускается в папке одного проекта — открой доску этого проекта и нажми ▶ там.',
   'Tasks:': 'Задачи:',
   'tmux did not answer in time, so the board cannot tell whether a Claude already works on these tasks — press ▶ again in a few seconds.': 'tmux не ответил вовремя, и доска не знает, работает ли уже Claude над этими задачами — нажми ▶ ещё раз через несколько секунд.',

@@ -13,7 +13,7 @@ import { listBackups, backupNow, backupPath, backupState, ATTACH_MIRROR } from '
 import { inspectBackup, startPreview, stopPreview, currentPreview, UPLOAD_PREFIX } from '../restore.js';
 import { langOverride, ghOwnerEnv, ghRepoEnv, launchDryRun, PORT } from '../config.js';
 import { claudeWord, launchOptions, launchProblem, launchSpec, runLaunch } from '../launch.js';
-import { TMUX_COMMAND_MAX, boardProblem, claudeAtPrompt, folderTrusted, lookedLately, markTaskless, phantomAvailable, phantomPane, phantomSpec, phantomStop, otherBoard, otherBoardRefusal, runPhantom, startedHere, taskTerminal, tmuxBin, tmuxCommandBytes, tmuxRefusal, startRefusal } from '../phantom.js';
+import { TMUX_COMMAND_MAX, answerTrust, boardProblem, claudeAtPrompt, folderTrusted, phantomSend, lookedLately, markTaskless, phantomAvailable, phantomPane, phantomSpec, phantomStop, otherBoard, otherBoardRefusal, runPhantom, startedHere, taskTerminal, tmuxBin, tmuxCommandBytes, tmuxRefusal, startRefusal } from '../phantom.js';
 import { ADOPT_TOKEN, freshTerminalSessions, isBoardSession, markBoardSession, markResumed, prepHolder, tieLaunched } from '../claude-sessions.js';
 import { CHECK_LABEL, OPEN_CHECK, doneRules, isCheck, leadCheck } from '../review-check.js';
 import { liveTick, readRegistry } from '../claude-live.js';
@@ -28,6 +28,12 @@ import { markSessionProfile, mcpArgs, profileById, profileFor, settingsFile } fr
 import { attemptOf, resumeFolder } from '../attempts.js';
 import { continuedByPerson } from '../auto-resume.js';
 import { undismissRun } from '../claude-now.js';
+import { typing } from '../chat-queue.js';
+
+function trustLater(sid) {
+  const keys = (list) => typing(sid, async () => { for (const key of list) await phantomSend(sid, { key }); });
+  answerTrust(sid, { keys }).catch((e) => logError('server', 'launch', `answering the folder trust question failed: ${e.message}`));
+}
 
 export const ONBOARDING_VERSION = 5;
 
@@ -682,6 +688,7 @@ export default async function systemRoutes(app) {
         return reply.code(500).send({ error: failureReason(res.text, res.err.message) });
       }
       markBoardSession(sid);
+      if (!trusted) trustLater(sid);
       markSessionProfile(sid, profile);
       if (b.noTasks === ADOPT_TOKEN) markTaskless(sid);
       if (attempt) {
@@ -742,6 +749,7 @@ export default async function systemRoutes(app) {
       return reply.code(500).send({ error: failureReason(res.text, res.err.message) });
     }
     markBoardSession(sid);
+    if (!trusted) trustLater(sid);
     if (b.adopt !== ADOPT_TOKEN) continuedByPerson(sid); // the person's own Continue lifts their Stop
     undismissRun(sid);
     markResumed(sid); // «starting» on its cards until Claude Code puts it into its registry

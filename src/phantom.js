@@ -438,7 +438,8 @@ export async function deliverChat(sid, { text = '', images = [] }) {
   return { refused: 'not-sent' };
 }
 
-const QUESTION_END = /Esc to (cancel|exit)|Enter to (confirm|select)/;
+// cancel»), and that question read as no question at all
+const QUESTION_END = /Esc to (cancel|exit)|Enter to (confirm|select)/i;
 const BUSY_LINE = /esc to interrupt/i;
 const shownLines = (screen) => String(screen || '').split('\n').filter((l) => l.trim());
 const lastLines = (screen, n) => shownLines(screen).slice(-n).join(' ').replace(/\s+/g, ' ');
@@ -477,6 +478,55 @@ export const questionOpen = (screen) => {
   return above.length < lines.length && footerLast(above) && optionsAboveFooter(above);
 };
 export const busyOnScreen = (screen) => BUSY_LINE.test(lastLines(screen, 8));
+
+const TRUST_HEAD = /Quick safety check|Do you trust the files in this folder|Accessing workspace:/i;
+const TRUST_YES = /\bYes,\s*(?:I trust this folder|proceed)\b/i;
+const TRUST_NO = /\bNo,\s*exit\b/i;
+/** The trust question at the end of a screen: {moves} — rows from the cursor down to «Yes» (negative — up), or null. */
+export function trustAsk(screen) {
+  const lines = String(screen || '').split('\n');
+  let head = -1;
+  lines.forEach((l, i) => { if (TRUST_HEAD.test(l)) head = i; });
+  if (head < 0) return null;
+  const opts = lines.slice(head + 1).filter((l) => TRUST_YES.test(l) || TRUST_NO.test(l));
+  const yes = opts.findIndex((l) => TRUST_YES.test(l));
+  const at = opts.findIndex((l) => /^\s*[❯>]/.test(l));
+  if (yes < 0 || at < 0 || !QUESTION_END.test(lastLines(lines.join('\n'), 3))) return null;
+  return { moves: yes - at };
+}
+export const TRUST_WAIT_MS = 30000; // Claude Code takes seconds to come up on a loaded Mac
+const TRUST_LOOK_MS = 250;
+const TRUST_SETTLE_MS = 500; // after keys: the screen is drawn anew before the next look decides anything
+/** Answer «Yes, I trust this folder» in the board's terminal `sid` just started: 'trusted', 'no-question' (Claude came up
+    without asking), 'gone', 'timeout'. `keys(list)` presses keys in it — the caller's lock of typing goes with it. */
+export async function answerTrust(sid, { keys, waitMs = TRUST_WAIT_MS, look = TRUST_LOOK_MS, settle = TRUST_SETTLE_MS } = {}) {
+  const press = keys || ((list) => tmux(['send-keys', '-t', pane(sid), ...list]));
+  const until = Date.now() + waitMs;
+  let entered = 0;
+  while (Date.now() < until) {
+    const r = await tmux(['capture-pane', '-p', '-t', pane(sid)]);
+    if (r.err) {
+      if (NO_PANE.test(r.text || '')) return 'gone';
+    } else {
+      const ask = trustAsk(r.out);
+      const rows = r.out.replace(/\s+$/, '').split('\n').map(undim);
+      if (!ask) {
+        if (entered) return 'trusted';
+        if (promptBox(rows)) return 'no-question'; // Claude is up at its prompt: nothing was asked
+      } else if (entered >= 2) {
+        return 'timeout'; // ↵ twice and the question stays: not ours to go on pressing
+      } else {
+        const n = Math.abs(ask.moves);
+        await press(ask.moves ? Array(n).fill(ask.moves > 0 ? 'Down' : 'Up') : ['Enter']);
+        if (!ask.moves) entered += 1;
+        await pause(settle);
+        continue;
+      }
+    }
+    await pause(look);
+  }
+  return 'timeout';
+}
 
 /** Claude Code's registry of live sessions by the pid of the process: {sid, status, alive, …}. */
 async function registryByPid() {

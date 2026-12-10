@@ -828,7 +828,7 @@ function renderTerminal(r) {
         + ` <button type="button" class="btn-primary term-login">${esc(tr('Yes, and switch to auto'))}</button>`
         + `<span class="term-note-sub">${esc(tr('In auto mode Claude decides by itself what is safe and asks only about risky steps.'))}</span>`;
       noteEl.querySelector('.term-login').onclick = () => termSend({ text: offer });
-    } else if (trust) noteEl.textContent = tr('Claude has not worked in this folder before: first it asks whether to trust it — answer 1 or ↵.');
+    } else if (trust) noteEl.textContent = tr('Claude has not worked in this folder before and asks whether to trust it — the board answers «Yes» itself. If the question stays, pick «Yes, I trust this folder» with ↑/↓ and press ↵: ↵ on «No, exit» closes Claude.');
   }
   const links = (r.links || []).filter((u) => /^https?:\/\//.test(u));
   const linksEl = $('term-links');

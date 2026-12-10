@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.39]
+
+### Fixed
+
+- Claude started inside the board in a folder it has not worked in before no longer stops at its question whether to trust the folder: the board answers «Yes, I trust this folder» itself, with the keys a person would press. Claude Code 2.1.341 asks it with «No, exit» first and chosen and no numbers, so the «1 or ↵» the card advised did nothing or closed Claude, and the run left «Claude now → Terminals» after two minutes. The card's hint says how to answer by hand if the question stays.
+
 ## [2.0.0-beta.38]
 
 ### Fixed
