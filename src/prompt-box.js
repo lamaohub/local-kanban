@@ -55,18 +55,21 @@ export function tallBox(rows, shown) {
 const flat = (s) => String(s ?? '').replace(/[\s ]+/g, '');
 const SIG = 24; // characters of each end of long words looked for in the field: the screen wraps the middle anywhere
 
+const IMAGE_MARK = /\[Image#\d+\]/g;
+const PASTE_MARK = /\[Pastedtext#\d+/;
+
 /** Whether `text` and the pictures `images` (paths) stand in the field `boxText`. A long paste Claude Code folds into
     "[Pasted text #N +M lines]", a picture into "[Image #N]" — or leaves its path, when it may not read the file. */
 export function inField(boxText, text, images = []) {
   const box = flat(boxText);
   if (images.length) {
-    const pictures = (String(boxText ?? '').match(/\[Image #\d+\]/g) || []).length;
+    const pictures = (box.match(IMAGE_MARK) || []).length;
     const paths = images.filter((p) => box.includes(flat(p))).length;
     if (pictures + paths < images.length) return false;
   }
   const t = flat(text);
   if (!t) return true;
-  if (/\[Pasted text #\d+/.test(String(boxText ?? ''))) return true;
+  if (PASTE_MARK.test(box)) return true;
   return t.length <= SIG * 2 ? box.includes(t) : box.includes(t.slice(0, SIG)) && box.includes(t.slice(-SIG));
 }
 

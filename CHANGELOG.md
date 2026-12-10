@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.38]
+
+### Fixed
+
+- A chat message with several pictures is sent again when Claude's input field wraps a picture's mark across two rows. With seven pictures numbered past 9, «[Image #19]» could break at its inner space, the chat did not count it and refused the message as «the words did not show in Claude's input field», though everything was there.
+
 ## [2.0.0-beta.37]
 
 ### Added

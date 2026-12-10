@@ -48,6 +48,20 @@ test('the words are in the field however the screen wraps them; a folded paste a
   assert.equal(inField('', '', ['/d/a.png']), false);
 });
 
+// two-digit numbers put the space inside "[Image #19]" at a row's end — the field held every picture and every word.
+test('a picture mark and a folded paste are counted however a row break cuts them', () => {
+  const rule = '─'.repeat(72);
+  const field = [`${rule.slice(0, 64)} KOR-1 ─`, '❯ [Image #14] [Image #15] [Image #16] [Image #17] [Image #18] [Image',
+    '  #19] [Image #20]Not enough, I think. Let lunch and dinner be of several', '  dishes.', '', '  Here are sample dishes.',
+    '  And let one refuse porridge, soups, pumpkin and so on', rule, '  ⏵⏵ auto mode on · 1 shell · ↓ to manage'];
+  const box = promptBox(rows(field));
+  const text = 'Not enough, I think. Let lunch and dinner be of several dishes.\n\n\nHere are sample dishes.\nAnd let one refuse porridge, soups, pumpkin and so on';
+  const images = Array.from({ length: 7 }, (_, i) => `/data/attachments/7728/${2700 + i}.png`);
+  assert.equal(inField(box.text, text, images), true, 'seven pictures, one cut in two by the row break');
+  assert.equal(inField(box.text, text, [...images, '/data/attachments/7728/2799.png']), false, 'an eighth is not there');
+  assert.equal(inField('[Pasted\ntext #3 +12 lines]', 'a\n'.repeat(12)), true, 'a folded paste cut at its space');
+});
+
 test('the keys that empty the field reach every row of it, from anywhere', () => {
   const keys = clearKeys(3);
   assert.equal(keys.filter((k) => k === 'C-k').length, 14);
