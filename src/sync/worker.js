@@ -1,4 +1,4 @@
-import { db, kvGet, kvSet, syncConfigured, logError, resolveErrors, enqueue, SYNC_MAX_ATTEMPTS } from '../db.js';
+import { db, kvGet, kvSet, syncConfigured, logError, resolveErrors, enqueue, opAnswering, SYNC_MAX_ATTEMPTS } from '../db.js';
 import { emit } from '../bus.js';
 import { taskEvent } from '../task-shape.js';
 import * as github from './github.js';
@@ -129,7 +129,8 @@ export async function drain({ handler = processOp } = {}) {
         db.prepare(`UPDATE sync_queue SET attempts = ?, last_error = ?, next_attempt_at = datetime('now', ?) WHERE id = ?`)
           .run(err.permanent ? SYNC_MAX_ATTEMPTS : attempts, String(err.message).slice(0, 500), `+${delay ?? 0} seconds`, row.id);
         emit('sync.status', { error: String(err.message).slice(0, 200), op: row.op });
-        logError('sync', row.op, err.message, `attempt ${attempts}, op #${row.id}${row.task_id ? `, task #${row.task_id}` : ''}`, row.id);
+        // replaced while gh ran, the failure goes to the op that replaced it — its success answers it
+        logError('sync', row.op, err.message, `attempt ${attempts}, op #${row.id}${row.task_id ? `, task #${row.task_id}` : ''}`, opAnswering(row));
         // later ops of this task wait for this one — and only of this task
         if (row.task_id) halted.add(row.task_id);
       }

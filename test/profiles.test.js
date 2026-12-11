@@ -364,6 +364,14 @@ test('CK-1116: page publishing is a field of the profile; kb sets servers, plugi
     assert.match(r.err, /set by the person/);
   }
   assert.notEqual(P.defaultProfileId(), theirs.id, 'kb made the person\'s router the board\'s profile');
+  // session to another provider through a kb that looked at the model alone, and no test saw it
+  for (const [name, body] of [['Only vars', { env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } }], ['Only model', { model: 'x/sonnet' }], ['Only effort', { effort: 'high' }]]) {
+    const pr = (await post({ name, ...body })).json();
+    const r = await kb('profile', 'board', `#${pr.id}`);
+    assert.equal(r.code, 2, `kb assigned «${name}» to the board`);
+    assert.match(r.err, /set by the person/);
+    assert.notEqual(P.defaultProfileId(), pr.id);
+  }
   for (const bad of [['profile', 'add', 'none'], ['profile', 'add', 'ALL'], ['profile', 'edit', 'Kb lean', '--name', 'None']]) {
     assert.equal((await kb(...bad)).code, 2, `${bad.join(' ')}: a name that «kb profile board none» could never pick`);
   }

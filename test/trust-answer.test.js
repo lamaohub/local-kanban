@@ -99,6 +99,30 @@ test('the older dialog, «Yes, proceed» already chosen, takes just ↵', { skip
   assert.deepEqual(t.chosen(), ['1. Yes, proceed']);
 });
 
+test('a key of the person\'s between the look and ↵ moves nothing to «No, exit»: the screen is read again before pressing', { skip: !TMUX }, async () => {
+  const t = await start('new');
+  let cut = false;
+  const keys = async (list, still) => {
+    if (list[0] === 'Enter' && !cut) { // the person presses ↑ just before the board's ↵
+      cut = true;
+      execFileSync(TMUX, ['-L', SOCKET, 'send-keys', '-t', `=kb-${t.sid}:`, 'Up']);
+      await new Promise((r) => { setTimeout(r, 300); });
+    }
+    if (still && !(await still())) return false;
+    execFileSync(TMUX, ['-L', SOCKET, 'send-keys', '-t', `=kb-${t.sid}:`, ...list]);
+    return true;
+  };
+  assert.equal(await phantom.answerTrust(t.sid, { keys, waitMs: 10000 }), 'trusted');
+  assert.ok(cut, 'the person\'s key never came between');
+  assert.deepEqual(t.chosen(), ['Yes, I trust this folder'], 'the board\'s ↵ went on «No, exit»');
+});
+
+test('both ways the board starts a terminal answer the trust question of a folder not trusted yet', () => {
+  const src = readFileSync(new URL('../src/routes/system.js', import.meta.url), 'utf8');
+  assert.equal(src.match(/if \(!trusted\) trustLater\(sid\);/g)?.length, 2, 'a start of the board leaves the trust question to the person');
+  assert.match(src, /typing\(sid, async \(\) => \{\s*if \(!\(await still\(\)\)\) return false;/, 'the board presses without reading the screen again under the lock');
+});
+
 test('a Claude that comes up at its prompt without asking is left alone, and a gone terminal ends the wait', { skip: !TMUX }, async () => {
   const t = await start('new');
   execFileSync(TMUX, ['-L', SOCKET, 'send-keys', '-t', `=kb-${t.sid}:`, 'Down', 'Enter']); // the person answered first

@@ -455,7 +455,9 @@ test('a look at a screen that has not changed is a short answer, and any look is
   const calls = standInCalls().length;
   const again = await viaStandIn(() => look(`?seen=${full.v}`));
   assert.equal(again.same, true);
-  const made = standInCalls().slice(calls);
+  // field, so it looks every TRUST_LOOK_MS for TRUST_WAIT_MS after ▶) is not the card's look
+  const trustLook = `capture-pane -p -t =kb-${sid}:`;
+  const made = standInCalls().slice(calls).filter((c) => !c.endsWith(trustLook));
   assert.equal(made.filter((c) => c.includes(`kb-${sid}`)).length, 1, `one look took these calls to tmux: ${JSON.stringify(made)}`);
   // the screen changes: all of it comes again, with its new mark
   await inject('POST', '/api/tasks/ODD-1/terminal', { text: 'ANSWERED' });

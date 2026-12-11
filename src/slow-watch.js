@@ -20,7 +20,9 @@ export const WAITS = new Set(['GET /api/health', 'GET /api/health/stands', 'GET 
   'GET /api/tasks/:id/branch', 'POST /api/tasks/:id/pr',
   'POST /api/voice/warm', 'POST /api/voice',
   // (`quiet`, nothing on the page waits for it); 48 of 176 records of slow minutes on the owner's board were only this
-  'GET /api/shipped']);
+  'GET /api/shipped',
+  // the folder dialog of the Mac waits for the person to choose (up to 180 s): both records of the owner's log after beta.36
+  'POST /api/fs/pick']);
 
 const ms = (ns) => Math.round(ns / 1e6);
 const STEPS = Symbol('slow-watch.steps');
@@ -46,13 +48,19 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
   let cpuAt = cpuUsage();
   const windows = []; // the last WINDOWS_KEPT minutes, oldest first
   let loggedAt = -Infinity;
+  let wokeAt = -Infinity;
+  let slept = 0;
 
   /** Fastify `onResponse` hook (root instance): the time of one answer. */
   function onResponse(req, reply, done) {
     const template = req.routeOptions?.url;
     const k = `${req.method} ${template}`;
     if (template && !HELD_OPEN.has(k) && !STREAM.test(String(reply.getHeader?.('content-type') || ''))) {
-      const took = Number(reply.elapsedTime);
+      let took = Number(reply.elapsedTime);
+      // slept through: only its part after the wake is the board's, and that part is timed if it is slow itself
+      if (Number.isFinite(took) && took >= PAUSE_MS && now() - took < wokeAt) {
+        if (now() - wokeAt > ROUTE_SLOW_MS) took = now() - wokeAt; else { slept++; took = NaN; }
+      }
       if (Number.isFinite(took)) {
         const r = routes.get(k) || routes.set(k, { n: 0, total: 0, max: 0, steps: null }).get(k);
         r.n++; r.total += took;
@@ -86,7 +94,10 @@ export function createSlowWatch({ now = Date.now, log = logError, histogram = nu
       cpu: at > started ? Math.round(((used.user + used.system) / 1000 / (at - started)) * 100) : null,
       ...(paused ? { paused: true } : {}),
       ...(macBusy ? { mac_busy: true } : {}),
+      ...(slept ? { slept } : {}),
     };
+    if (paused) wokeAt = at;
+    slept = 0;
     loop.reset();
     routes = new Map();
     started = at;

@@ -196,7 +196,7 @@ export async function renderProjectSettings(force) {
     };
   }
   host.querySelectorAll('input').forEach((inp) => {
-    inp.onkeydown = (e) => { if (e.key === 'Enter') saveProjectSettings(); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.defaultPrevented) saveProjectSettings(); };
   });
   psSnap = projectValues(p);
   renderDocs(p);

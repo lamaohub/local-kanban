@@ -274,3 +274,103 @@ test('«Health» says an overloaded Mac in words, in the dictionary, without the
   assert.match(w.text, /The Mac is overloaded \(load 272 on 10 cores\)/);
   for (const s of new Set(said)) assert.ok(core.includes(`'${s}':`), `no Russian for «${s}»`);
 });
+
+test('a stood-still minute at its edges: the board\'s CPU, exactly PAUSE_MS, a late minute alone, a load of exactly 3 a core', () => {
+  const cpu = { user: 0, system: 0 };
+  const cpuUsage = (was) => (was ? { user: cpu.user - was.user, system: cpu.system - was.system } : { ...cpu });
+  let max = 50, p95 = 22;
+  const loop = { get count() { return 100; }, percentile: () => p95 * 1e6, get max() { return max * 1e6; }, reset() {} };
+  let load = [1, 1, 1];
+  let clock = 0;
+  const logged = [];
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: loop, loadavg: () => load, cores: 10, cpuUsage });
+  const minute = (extra = 0) => { clock += W.WINDOW_MS + extra; return watch.tick(); };
+  const calm = () => { max = 50; p95 = 22; for (let m = 0; m < W.LOG_EVERY_MS / W.WINDOW_MS; m++) minute(); };
+  // a stall past PAUSE_MS the board's own CPU explains is the board's: not paused, written down
+  max = 12_000; p95 = 400; cpu.user += 30_000_000;
+  let win = minute();
+  assert.equal(win.paused, undefined, 'a board that worked for its stall was read as asleep');
+  assert.equal(logged.length, 1);
+  // exactly PAUSE_MS with no CPU behind it is a pause
+  calm();
+  max = W.PAUSE_MS; p95 = 900; // the highest p95 of the hour: were a slept minute counted, it would be the worst
+  win = minute();
+  const sleptAt = win.at;
+  assert.equal(win.paused, true, 'a stall of exactly PAUSE_MS was not a pause');
+  assert.equal(logged.length, 1);
+  // the minute itself coming PAUSE_MS late (the timer of a Mac asleep), the loop calm: a pause, and its answers are not slow
+  calm();
+  watch.onResponse({ method: 'GET', routeOptions: { url: '/api/now' } }, { elapsedTime: 4000, getHeader: () => 'application/json' });
+  win = minute(W.PAUSE_MS);
+  assert.equal(win.paused, true, 'a minute late by PAUSE_MS was not a pause');
+  assert.equal(logged.length, 1);
+  // the worst minute of the hour is never a slept one
+  assert.notEqual(watch.view().worst?.at, sleptAt, 'the worst minute of the hour was a slept one');
+  // a load of exactly MAC_BUSY_PER_CORE a core is an overloaded Mac
+  calm();
+  load = [W.MAC_BUSY_PER_CORE * 10, 1, 1];
+  p95 = 400;
+  win = minute();
+  assert.equal(win.mac_busy, true, 'a load of exactly 3 a core was not overloaded');
+  assert.equal(logged.length, 1);
+});
+
+test('an answer that waited through the sleep and lands in the minute after it is not the board\'s slowness', () => {
+  let clock = 0;
+  const logged = [];
+  const cpu = { user: 0, system: 0 };
+  const cpuUsage = (was) => (was ? { user: cpu.user - was.user, system: cpu.system - was.system } : { ...cpu });
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop(), loadavg: CALM, cpuUsage });
+  const answer = (took) => watch.onResponse({ method: 'POST', routeOptions: { url: '/api/projects/ssh-check' } }, { elapsedTime: took, getHeader: () => 'application/json' });
+  clock += W.WINDOW_MS;
+  watch.tick();
+  // the Mac sleeps 15 minutes with an ssh-check under way; the timer of the minute fires first at the wake
+  clock += 15 * W.WINDOW_MS;
+  assert.equal(watch.tick().paused, true);
+  // then the child answers: the request began before the sleep
+  clock += 200;
+  answer(15 * W.WINDOW_MS + 300);
+  clock += W.WINDOW_MS - 200;
+  let win = watch.tick();
+  assert.equal(win.paused, undefined);
+  assert.equal(win.slept, 1, 'the answer that slept was not counted as slept');
+  assert.deepEqual(win.routes, [], 'the answer that slept stood as the route\'s time');
+  assert.equal(logged.length, 0, 'the sleep was written down as a slow board in the minute after it');
+  assert.equal(watch.view().slow, false);
+  // slept through, but slow after the wake as well: the part after the wake is the board's, and it is written down
+  clock += 200;
+  watch.tick(); // the next minute: nothing in it
+  clock += 9_000;
+  assert.equal(watch.tick().paused, undefined);
+  clock += 15 * W.WINDOW_MS; // another sleep
+  assert.equal(watch.tick().paused, true);
+  const wake = clock;
+  clock += 6_000;
+  answer(15 * W.WINDOW_MS + 6_500); // began before this sleep, came 6 s after the wake
+  clock = wake + W.WINDOW_MS;
+  win = watch.tick();
+  assert.equal(win.slept, undefined, 'the part after the wake, slow by itself, was hidden as slept');
+  assert.equal(win.routes[0].max, 6_000);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0][2], /ssh-check 6000 ms/);
+  logged.length = 0;
+  clock += W.LOG_EVERY_MS;
+  watch.tick();
+  // an answer begun after the wake is the board's own again
+  answer(W.ROUTE_SLOW_MS + 500);
+  clock += W.WINDOW_MS;
+  win = watch.tick();
+  assert.equal(win.slept, undefined);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0][2], /ssh-check 2500 ms/);
+});
+
+test('the folder dialog of the Mac waits for the person: it makes no minute slow', () => {
+  let clock = 0;
+  const logged = [];
+  const watch = W.createSlowWatch({ now: () => clock, log: (...a) => logged.push(a), histogram: fakeLoop(), loadavg: CALM });
+  watch.onResponse({ method: 'POST', routeOptions: { url: '/api/fs/pick' } }, { elapsedTime: 17_537, getHeader: () => 'application/json' });
+  clock += W.WINDOW_MS;
+  assert.equal(watch.tick().routes[0].waits, true);
+  assert.equal(logged.length, 0);
+});

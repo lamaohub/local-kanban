@@ -140,3 +140,32 @@ test('the failure of a replaced op is answered by the op that replaced it', asyn
   enqueue('set_labels', tasks.a, { labels: [] });
   assert.deepEqual(open(), before, 'a failure moved to an op of another kind or task');
 });
+
+test('a failure of an op replaced while it ran goes to the op that replaced it, and that op\'s success answers it', async () => {
+  const task = tasks.a;
+  db.prepare('DELETE FROM app_errors').run();
+  enqueue('set_status', task, { status: 'doing' });
+  await drain({ handler: async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    enqueue('set_status', task, { status: 'review' }); // the person moves the card while gh runs
+    throw new Error('net/http: TLS handshake timeout (in flight)');
+  } });
+  const newer = db.prepare('SELECT id FROM sync_queue').get().id;
+  const rec = db.prepare("SELECT op_id, resolved_at FROM app_errors WHERE message LIKE '%(in flight)%'").get();
+  assert.equal(rec.op_id, newer, 'the failure hung on the deleted op');
+  db.prepare("UPDATE sync_queue SET next_attempt_at = datetime('now', '-1 second')").run();
+  await drain({ handler: async () => {} });
+  assert.ok(db.prepare("SELECT resolved_at FROM app_errors WHERE message LIKE '%(in flight)%'").get().resolved_at, 'the failure stayed unanswered for good');
+});
+
+test('a close replaced by a reopen while it ran: its failure goes to the reopen', async () => {
+  db.prepare('DELETE FROM app_errors').run();
+  enqueue('close_issue', tasks.b, {});
+  await drain({ handler: async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    enqueue('reopen_issue', tasks.b, {}); // the card came back to work while the close was going out
+    throw new Error('Could not close the issue (in flight)');
+  } });
+  const reopen = db.prepare("SELECT id FROM sync_queue WHERE op = 'reopen_issue'").get().id;
+  assert.equal(db.prepare("SELECT op_id FROM app_errors WHERE message LIKE '%(in flight)%'").get().op_id, reopen, 'the failure of the close hung on the deleted op');
+});

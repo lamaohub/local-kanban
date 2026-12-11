@@ -497,10 +497,8 @@ export function trustAsk(screen) {
 export const TRUST_WAIT_MS = 30000; // Claude Code takes seconds to come up on a loaded Mac
 const TRUST_LOOK_MS = 250;
 const TRUST_SETTLE_MS = 500; // after keys: the screen is drawn anew before the next look decides anything
-/** Answer «Yes, I trust this folder» in the board's terminal `sid` just started: 'trusted', 'no-question' (Claude came up
-    without asking), 'gone', 'timeout'. `keys(list)` presses keys in it — the caller's lock of typing goes with it. */
 export async function answerTrust(sid, { keys, waitMs = TRUST_WAIT_MS, look = TRUST_LOOK_MS, settle = TRUST_SETTLE_MS } = {}) {
-  const press = keys || ((list) => tmux(['send-keys', '-t', pane(sid), ...list]));
+  const press = keys || (async (list, still) => (await still()) && !(await tmux(['send-keys', '-t', pane(sid), ...list])).err);
   const until = Date.now() + waitMs;
   let entered = 0;
   while (Date.now() < until) {
@@ -517,7 +515,11 @@ export async function answerTrust(sid, { keys, waitMs = TRUST_WAIT_MS, look = TR
         return 'timeout'; // ↵ twice and the question stays: not ours to go on pressing
       } else {
         const n = Math.abs(ask.moves);
-        await press(ask.moves ? Array(n).fill(ask.moves > 0 ? 'Down' : 'Up') : ['Enter']);
+        const still = async () => {
+          const again = await tmux(['capture-pane', '-p', '-t', pane(sid)]);
+          return !again.err && trustAsk(again.out)?.moves === ask.moves;
+        };
+        if (!(await press(ask.moves ? Array(n).fill(ask.moves > 0 ? 'Down' : 'Up') : ['Enter'], still))) continue; // look again
         if (!ask.moves) entered += 1;
         await pause(settle);
         continue;

@@ -437,19 +437,31 @@ export function nextTaskNo(projectId) {
   return n;
 }
 
+/** The ops a new `op` of a task replaces, as [where, ...args] over sync_queue, or null. Repeated set_* and update_issue
+    of one task keep the last; a close and a reopen of one issue cancel out, only the latest still means anything. */
+function replacedBy(op, taskId) {
+  if (!taskId) return null;
+  if (['set_status', 'set_priority', 'set_blocked', 'set_labels', 'update_issue'].includes(op)) return ['task_id = ? AND op = ?', taskId, op];
+  if (op === 'close_issue' || op === 'reopen_issue') return ["task_id = ? AND op IN ('close_issue', 'reopen_issue')", taskId];
+  return null;
+}
+
+export function opAnswering(row) {
+  if (db.prepare('SELECT 1 FROM sync_queue WHERE id = ?').get(row.id)) return row.id;
+  const slot = replacedBy(row.op, row.task_id);
+  if (!slot) return row.id;
+  const [where, ...args] = slot;
+  return db.prepare(`SELECT id FROM sync_queue WHERE ${where} AND id > ? ORDER BY id DESC LIMIT 1`).get(...args, row.id)?.id ?? row.id;
+}
+
 export function enqueue(op, taskId, payload) {
   if (!syncConfigured()) return;
   const replaced = [];
-  const drop = (where, ...args) => {
+  const slot = replacedBy(op, taskId);
+  if (slot) {
+    const [where, ...args] = slot;
     for (const r of db.prepare(`SELECT id FROM sync_queue WHERE ${where}`).all(...args)) replaced.push(r.id);
     db.prepare(`DELETE FROM sync_queue WHERE ${where}`).run(...args);
-  };
-  if (taskId && ['set_status', 'set_priority', 'set_blocked', 'set_labels', 'update_issue'].includes(op)) {
-    drop('task_id = ? AND op = ?', taskId, op);
-  }
-  // A close and a reopen of one issue cancel out: only the latest of them still means anything.
-  if (taskId && (op === 'close_issue' || op === 'reopen_issue')) {
-    drop("task_id = ? AND op IN ('close_issue', 'reopen_issue')", taskId);
   }
   const info = db.prepare('INSERT INTO sync_queue (task_id, op, payload) VALUES (?, ?, ?)')
     .run(taskId, op, JSON.stringify(payload));

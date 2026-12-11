@@ -8,6 +8,15 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.40]
+
+### Fixed
+
+- The error log no longer writes the board down as slow after the Mac slept with a request under way: the timer of the minute fires at the wake before the answer that waited through the sleep comes back, and that answer stood in the next minute as «slow at 0 % of a core». An answer begun before the wake and longer than the pause is counted as slept. The folder dialog of «Add project», which waits for you, makes no minute slow either.
+- A sync failure no longer stays «unanswered» for good when the card moved again while its GitHub call was still running: the failure goes to the newer operation, and that one's success answers it.
+- Picking a host from the «SSH host» list with ↵ on a project's settings page no longer saves the whole page, with whatever else was typed and not saved yet. Plain ↵ in a field still saves.
+- The board's answer to the folder-trust question reads the screen again right before it presses a key: a key of yours landing between its look and its ↵ could move the cursor to «No, exit» and close Claude.
+
 ## [2.0.0-beta.39]
 
 ### Fixed

@@ -157,6 +157,14 @@ test('the hint words are in the dictionary, and the picker is in both forms', ()
   assert.match(readFileSync(new URL('../public/js/project.js', import.meta.url), 'utf8'), /attachHostPick\(\$\('ps-server'\)/);
 });
 
+test('↵ that picks a host from the list does not save the settings page', () => {
+  // both handlers sit on the same field: stopPropagation did not stop the page saving every field typed but not saved
+  const pick = readFileSync(new URL('../public/js/host-pick.js', import.meta.url), 'utf8');
+  assert.match(pick, /e\.key === 'Enter' && isOpen\(\)[\s\S]{0,400}e\.preventDefault\(\); e\.stopImmediatePropagation\(\); pick\(/);
+  const project = readFileSync(new URL('../public/js/project.js', import.meta.url), 'utf8');
+  assert.match(project, /inp\.onkeydown = \(e\) => \{ if \(e\.key === 'Enter' && !e\.defaultPrevented\) saveProjectSettings\(\); \}/);
+});
+
 test('Esc in a window closes a dropdown open in it first, not the window', () => {
   // the window listens in the capture phase, before the page's own Esc: it has to look for an open dropdown itself
   const sidebar = readFileSync(new URL('../public/js/sidebar.js', import.meta.url), 'utf8');

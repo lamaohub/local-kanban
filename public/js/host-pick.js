@@ -61,7 +61,8 @@ export function attachHostPick(input, { placeholder } = {}) {
       e.preventDefault();
     } else if (e.key === 'Enter' && isOpen()) {
       const o = list.querySelector('.host-opt.hl');
-      if (o) { e.preventDefault(); e.stopPropagation(); pick(shown[Number(o.dataset.i)]); }
+      // ↵ picks a host and nothing else: the settings page saves the whole form on ↵ from a handler of this same field,
+      if (o) { e.preventDefault(); e.stopImmediatePropagation(); pick(shown[Number(o.dataset.i)]); }
     }
   });
   // mousedown keeps the focus in the field; the click is cancelled too, or a <label> around the field passes it on

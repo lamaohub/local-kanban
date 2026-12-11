@@ -31,7 +31,11 @@ import { undismissRun } from '../claude-now.js';
 import { typing } from '../chat-queue.js';
 
 function trustLater(sid) {
-  const keys = (list) => typing(sid, async () => { for (const key of list) await phantomSend(sid, { key }); });
+  const keys = (list, still) => typing(sid, async () => {
+    if (!(await still())) return false;
+    for (const key of list) await phantomSend(sid, { key });
+    return true;
+  });
   answerTrust(sid, { keys }).catch((e) => logError('server', 'launch', `answering the folder trust question failed: ${e.message}`));
 }
 
