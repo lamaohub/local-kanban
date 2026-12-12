@@ -77,8 +77,9 @@ say so, go on. A `noclaude` task is the human's: leave it unless they asked for 
    `README.md`, `EXPERIMENTS.md` or `docs/`). **Do NOT read the deploy skill at the start** — its time is step 4.
    **Earlier only when the task is about production** (a server incident, logs, ssh, a server config or secret, a change that takes a file the server writes out of git):
    then the skill at `deploy_skill_path` and its fitting `references/` procedure before the code. **Change documented code —
-   update the document in the SAME commit.** Started writing code → `kb mv X doing`.
-3. Commit with the issue: `git commit -m "… (#<N>)"` (or `owner/repo#<N>`) — the board attaches the commit stat by
+   update the document in the SAME commit.** **Before the first edit of a file → `kb mv X doing`**, not in one command with the commit.
+3. Before EACH commit, not just the first: `git fetch` and `git rev-list --left-right --count @{u}...HEAD` — the
+   left number must be 0 (someone pushed meanwhile — rebase first). Commit with the issue: `git commit -m "… (#<N>)"` (or `owner/repo#<N>`) — the board attaches the commit stat by
    it; the card's "on main" mark goes by the first task key of the subject (`TIC-3 fix`, `fix (TIC-3)`). No issue (sync off) — move
    to `doing` BEFORE the commits. Use `git -C <path>`. Not under git — skip. Several tasks in one file — one commit
    naming both issues (`… (#A, #B)`) or one task at a time; already interleaved — see the reference below.

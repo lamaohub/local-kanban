@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.41]
+
+### Changed
+
+- The kanban skill now says when to move a task to `doing`: before the first edit of a file, not together with the commit. It also asks to check that the branch is not behind before every commit, not only the first one.
+
 ## [2.0.0-beta.40]
 
 ### Fixed
