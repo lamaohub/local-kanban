@@ -60,7 +60,7 @@ These are deliberate and predate most of the features. Changes that break them n
 | `src/terminal-say.js` | typing into the board's terminal of a task — the one place the Terminal tab and the chat share |
 | `src/claude-usage.js` | what a task cost: tokens, money at API prices and the conversation memory, counted from the same stretches as the work feed |
 | `src/claude-live.js` | the Claude state of tasks in work (working, waiting, session closed) from Claude Code's registry |
-| `src/api-break.js` | a turn that ended on a broken connection to the API: read off the transcript; the board's own Claude is told to go on, at most three times in a row, otherwise the person is called |
+| `src/api-break.js` | a turn that ended on a broken connection to the API: read off the transcript; the board's own Claude is told to go on, at most three times in a row and only with the automation that goes on with interrupted work switched on, otherwise the person is called |
 | `src/claude-now.js` | "Claude now": the tasks in work grouped by the run of Claude that holds them, with how far each is; "Claude done": the runs that finished lately |
 | `src/claude-limits.js`, `src/routes/claude.js` | the subscription's rate limits reported by the terminal status line (`kb statusline`), merged across sessions |
 | `src/claude-asks.js` | what Claude Code asks the person (permission, question, plan) through the PermissionRequest hook `kb hook permission`, answered on the board |
@@ -379,7 +379,8 @@ check or the grooming of the backlog on a schedule. After eight hours of silence
 opens with a summary of what was handed in, accepted, returned or got stuck. Another switch opens a task in the backlog for a
 CLAUDE.md past its norm (`src/auto-health.js`). A switch of the section makes the
 board go on with interrupted sessions by itself (`src/auto-resume.js`): one a minute, at most 3 times in a row, never one
-that waits for the person. The server runs it (`src/automations.js`, a look every
+that waits for the person. The same switch lets the board tell its own Claude to go on after a broken connection to the API
+(`src/api-break.js`); off, every break waits for the person. The server runs it (`src/automations.js`, a look every
 5 s), so the page may be closed. "Finished" is what opens ▶ of Review — no task of the project held by a Claude at work
 on it (`holdsCheck`) — after the project has had such work since the rule was set: a rule set on a quiet project
 waits for the next batch instead of checking what was already there. Nothing starts while something waits for the

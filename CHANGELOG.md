@@ -8,6 +8,16 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.42]
+
+### Changed
+
+- After a broken connection to the API the board no longer tells its Claude to go on by itself unless **Automations → Go on with interrupted work** is on. With it off the card says at once that the answer broke off and waits for you.
+
+### Fixed
+
+- **Settings → Claude Code** tells again whether the board has Full Disk Access on macOS 27, which keeps no permission database in the home folder: the board now asks the system's one when the home folder has none.
+
 ## [2.0.0-beta.41]
 
 ### Changed

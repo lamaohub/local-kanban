@@ -755,6 +755,13 @@ test('CK-591: the macOS access row — Full Disk Access of the board\'s node, re
     assert.equal(setup.fullDiskAccess(f), true);
     assert.equal(setup.fullDiskAccess(join(tmp, 'no-such.db')), null);
     if (process.getuid?.() !== 0) { chmodSync(f, 0o000); assert.equal(setup.fullDiskAccess(f), false); chmodSync(f, 0o644); }
+    assert.equal(setup.fullDiskAccess([join(tmp, 'no-such.db'), f]), true, 'a file that is not there goes on to the next');
+    if (process.getuid?.() !== 0) {
+      chmodSync(f, 0o000);
+      assert.equal(setup.fullDiskAccess([join(tmp, 'no-such.db'), f, join(tmp, 'open.db')]), false, 'a refusal decides, the files after it are not asked');
+      chmodSync(f, 0o644);
+    }
+    assert.equal(setup.fullDiskAccess([join(tmp, 'no-such.db'), join(tmp, 'nor-this.db')]), null);
   } else assert.equal(setup.fullDiskAccess(f), null, 'off macOS there is nothing to ask');
   const r = await import('../public/js/claude-setup-rules.js');
   const no = rows(r.setupView({ ...ALL, macos: { node: '/usr/local/bin/node', full_disk: false, pm2: true } })).macos;
@@ -795,9 +802,13 @@ test('CK-591: pm2 is told by its environment, Full Disk Access by macOS\'s own d
     const home = process.env.HOME;
     process.env.HOME = userInfo().homedir;
     try {
-      let real;
-      try { closeSync(openSync(join(homedir(), 'Library', 'Application Support', 'com.apple.TCC', 'TCC.db'), 'r')); real = true; }
-      catch (e) { real = e.code === 'EPERM' || e.code === 'EACCES' ? false : null; }
+      let real = null;
+      for (const file of setup.fdaFiles()) {
+        try { closeSync(openSync(file, 'r')); real = true; break; } catch (e) {
+          if (e.code === 'EPERM' || e.code === 'EACCES') { real = false; break; }
+        }
+      }
+      assert.ok(setup.fdaFiles().some((file) => file.startsWith('/Library/')), 'the system\'s database is asked too');
       assert.notEqual(real, null, 'macOS has no permission database where the test looks for it');
       assert.equal(setup.fullDiskAccess(), real, 'Full Disk Access is read off another file than macOS\'s permission database');
     } finally { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; }

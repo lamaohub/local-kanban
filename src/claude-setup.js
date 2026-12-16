@@ -69,9 +69,19 @@ export function envState(env = process.env, settings = readSettings().settings) 
   };
 }
 
-export function fullDiskAccess(file = join(homedir(), 'Library', 'Application Support', 'com.apple.TCC', 'TCC.db')) {
+export const fdaFiles = () => [
+  join(homedir(), 'Library', 'Application Support', 'com.apple.TCC', 'TCC.db'),
+  '/Library/Application Support/com.apple.TCC/TCC.db',
+];
+export function fullDiskAccess(files = fdaFiles()) {
   if (process.platform !== 'darwin') return null;
-  try { closeSync(openSync(file, 'r')); return true; } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' ? false : null; }
+  for (const file of [].concat(files)) {
+    try { closeSync(openSync(file, 'r')); return true; } catch (e) {
+      if (e.code === 'EPERM' || e.code === 'EACCES') return false;
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return null;
+    }
+  }
+  return null;
 }
 
 /** Everything at once. `probe` stands in for what cannot be moved by the environment in a test: the platform, the

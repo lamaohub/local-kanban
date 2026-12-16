@@ -2,7 +2,8 @@
 import { stat } from 'node:fs/promises';
 import { findTranscript } from './claude-sessions.js';
 import { tailLines } from './own-wait.js';
-import { logError, uiLang } from './db.js';
+import { kvGet, logError, uiLang } from './db.js';
+import { RESUME_SWITCH } from './auto-resume.js';
 import { claudeAtPrompt, fieldEmpty } from './phantom.js';
 import { markSaid, queued, saidLately, typing } from './chat-queue.js';
 import { sayToTerminal } from './terminal-say.js';
@@ -99,6 +100,8 @@ export function breakState(sid, brk, { board, task }, now = Date.now()) {
   c.at = now;
   // review: a «go on» that never got typed (its Claude out of the board's terminal, a question on the screen, a board
   // that never acts — the preview of a backup) does not keep the card «going on» for good: past its time it is the person's
+  // would say «going on» with nothing typed
+  if (!deps.on()) c.failed = true;
   const st = !c.board || c.failed ? 'stuck'
     : c.sent ? (now - c.sentAt < SENT_WAIT_MS ? 'retrying' : 'stuck')
       : c.tries < RECOVER_TRIES && now - c.due < SENT_WAIT_MS ? 'retrying' : 'stuck';
@@ -113,6 +116,7 @@ export function settleBreak(sid) { chains.delete(sid); }
 const REAL = {
   atPrompt: (sid) => claudeAtPrompt(sid), fieldEmpty: (sid) => fieldEmpty(sid), queued: (sid) => queued(sid), breakNow: (sid) => breakNow(sid),
   say: (...a) => sayToTerminal(...a), task: (id) => resolveTask(String(id)),
+  on: () => kvGet(RESUME_SWITCH) === '1',
 };
 let deps = REAL;
 /** Tests put fakes for tmux here; `null` puts the real ones back. */
@@ -125,7 +129,7 @@ export function clearBreaks() { chains.clear(); paths.clear(); seen.clear(); }
 let acting = false;
 /** Tell every Claude of the board whose pause after a break is over to go on — one look at a time. */
 export async function recoverDue(now = Date.now()) {
-  if (acting) return;
+  if (acting || !deps.on()) return;
   acting = true;
   try {
     for (const [sid, c] of [...chains]) {

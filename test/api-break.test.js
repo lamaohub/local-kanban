@@ -31,6 +31,7 @@ before(async () => {
   mkdirSync(join(claude, 'sessions'), { recursive: true });
   mkdirSync(join(claude, 'projects', '-demo'), { recursive: true });
   ({ db } = await import('../src/db.js'));
+  (await import('../src/db.js')).kvSet('automations.resume', '1');
   const { ghState } = await import('../src/sync/worker.js');
   ghState.available = false; ghState.lastCheck = Date.now() + 1e9;
   brk = await import('../src/api-break.js');
@@ -183,6 +184,33 @@ test('«go on» goes only to an idle Claude with an empty field, and its refusal
   assert.equal(brk.breakChain('g'), undefined);
   brk.setBreakDeps(null);
   for (const s of ['q', 'f', 'r', 'x', 'o', 's']) brk.settleBreak(s);
+});
+
+test('with «Go on with interrupted work» off the board types nothing: every break is the person\'s (CK-1134)', async () => {
+  const { kvSet } = await import('../src/db.js');
+  const t0 = Date.now();
+  let said = 0;
+  brk.setBreakDeps({ queued: () => [], atPrompt: async () => 'idle', fieldEmpty: async () => true, breakNow: async () => ({ uuid: 'off-1' }),
+    task: () => ({ id: 1, key: 'AB-1', status: 'doing' }), say: async () => { said += 1; return { ok: true }; } });
+  try {
+    kvSet('automations.resume', '0');
+    assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0), 'stuck', 'the card says «the answer broke off» at once');
+    await brk.recoverDue(t0 + brk.RECOVER_PAUSES_MS.at(-1) * 2);
+    assert.equal(said, 0, 'the owner: «do not start it yourself until I start it»');
+    kvSet('automations.resume', '1');
+    assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0 + 1000), 'stuck', 'switched on later, the break stays the person\'s');
+    // a chain that began while it was on, switched off in its pause: the «go on» does not go
+    brk.settleBreak('off');
+    assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0), 'retrying');
+    kvSet('automations.resume', '0');
+    await brk.recoverDue(t0 + brk.RECOVER_PAUSES_MS[0]);
+    assert.equal(said, 0, 'switched off in the pause');
+    assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0 + brk.RECOVER_PAUSES_MS[0]), 'stuck');
+  } finally {
+    kvSet('automations.resume', '1');
+    brk.settleBreak('off');
+    brk.setBreakDeps(null);
+  }
 });
 
 test('a «go on» that never got typed, and a break found long after, are the person\'s', () => {

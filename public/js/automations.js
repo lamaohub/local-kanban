@@ -143,7 +143,7 @@ function wireForm() {
   paintKind();
 }
 const EXTRAS = [
-  ['resume', 'Go on with interrupted work', 'once the limit has reset or the Mac is up: all sessions, at most 3 times in a row, one a minute; never one that waits for you'],
+  ['resume', 'Go on with interrupted work', 'once the limit has reset, the Mac is up or the connection to the API broke off: all sessions, at most 3 times in a row, one a minute; never one that waits for you'],
   ['health', 'Watch the size of CLAUDE.md', 'a file past the norm of Health gets a task in the backlog of its project, once a day; you start it yourself'],
 ];
 function extrasHTML() {

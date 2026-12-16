@@ -153,8 +153,9 @@ is when that state began, in ms. `busy`/`waiting`/`idle` are given only for the 
 on right now, not for the rest of a batch it moved to prep; `gone` is given for every task in work
 whose last session has ended. An `idle` task whose turn ended on a broken connection to the API (Claude Code's own
 error line, kind `server_error`, is the last line of the conversation) also has `broke`: `retrying` — the board tells
-its own Claude to go on by itself (at most three times in a row), `stuck` — it cannot (a Claude started outside the board,
-the tries are used up, the words did not reach it), and the person is needed. The dashboard's `waiting.claude` carries
+its own Claude to go on by itself (at most three times in a row, only while «Go on with interrupted work» of Automations
+is on), `stuck` — it does not (the switch is off, a Claude started outside the board, the tries are used up, the words
+did not reach it), and the person is needed. The dashboard's `waiting.claude` carries
 the tasks that are not `busy`, `starting`, `unsent` or `broke: retrying`, with `broke` when they have it.
 
 **Claude now** (`GET /api/now`) groups every task in `prep`/`doing`/`deploy` by its run — the latest

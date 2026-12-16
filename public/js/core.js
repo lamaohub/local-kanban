@@ -2239,7 +2239,7 @@ const I18N_RU = {
   'Each task that does not pass goes back to work by itself: write what is wrong with kb note <KEY>, then kb mv <KEY> todo.': 'Задача, которая не прошла, сама вернётся в работу: напиши, что не так, через kb note <KEY>, затем kb mv <KEY> todo.',
   'fixing what comes back': 'исправляя вернувшееся',
   'Go on with interrupted work': 'Продолжать прерванное',
-  'once the limit has reset or the Mac is up: all sessions, at most 3 times in a row, one a minute; never one that waits for you': 'когда сбросится лимит или поднимется мак: все сессии, не больше 3 раз подряд, по одной в минуту; никогда та, что ждёт тебя',
+  'once the limit has reset, the Mac is up or the connection to the API broke off: all sessions, at most 3 times in a row, one a minute; never one that waits for you': 'когда сбросится лимит, поднимется мак или оборвётся связь с API: все сессии, не больше 3 раз подряд, по одной в минуту; никогда та, что ждёт тебя',
   'Could not change the automation': 'Не удалось изменить автоматизацию',
   'after a check the rule waits for the next batch, until you take it off': 'после проверки правило снова ждёт следующую пачку, пока не снимешь',
   'min and check Review, every time': 'мин и проверить «Проверяю», каждый раз',
