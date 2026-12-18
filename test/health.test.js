@@ -178,7 +178,7 @@ test('the answer: a project without a folder, with a missing folder, and the gro
   assert.equal(fileState({ chars: 40001, lines: 10 }, NORMS), 'heavy');
   assert.equal(fileState({ chars: 100, lines: 201 }, NORMS), 'long');
   assert.equal(fileState({ chars: 40000, lines: 200 }, NORMS), 'ok');
-  assert.deepEqual(healthCounts(g.own, NORMS), { long: 1, heavy: 0 });
+  assert.deepEqual(healthCounts(g.own, NORMS), { long: 1, heavy: 0, cut: 0 });
   assert.deepEqual(startTotal({ chars: 100000 }, { chars: 20001 }, NORMS), { chars: 120001, over: true });
 });
 

@@ -4,6 +4,8 @@ import { scalarQuery } from '../query-params.js';
 import { cleanupTasks, knownStand, standDiff, standsView } from '../stands.js';
 import { healthView } from '../health.js';
 import { healthFixTask, openFixes } from '../auto-health.js';
+import { auditTask, openAudits } from '../health-audit.js';
+import { permissionsView } from '../permission-check.js';
 import { slowWatch } from '../slow-watch.js';
 import { startView } from '../start-set.js';
 
@@ -19,6 +21,10 @@ export default async function healthRoutes(app) {
     return flight;
   });
   app.get('/api/health/load', () => slowWatch.view());
+  app.get('/api/health/permissions', () => {
+    const projects = db.prepare('SELECT slug, name, path FROM projects WHERE archived = 0 ORDER BY position, name COLLATE NOCASE').all();
+    return permissionsView(projects);
+  });
   app.get('/api/health/progress', () => ({ running: Boolean(flight), done: step.done, total: step.total }));
   app.get('/api/health/stands', (req, reply) => {
     const q = scalarQuery(req.query, ['refresh']);
@@ -45,7 +51,14 @@ export default async function healthRoutes(app) {
     starting ||= startView().finally(() => { starting = null; });
     return starting;
   });
-  app.get('/api/health/fixes', () => ({ fixes: openFixes() }));
+  app.get('/api/health/fixes', () => ({ fixes: openFixes(), audits: openAudits() }));
+  app.post('/api/health/audit', async (req, reply) => {
+    const slug = req.body?.project;
+    if (typeof slug !== 'string' || !slug) return reply.code(400).send({ error: 'project: a slug', field: 'project' });
+    const r = await auditTask(app, slug);
+    if (r.code) { const { code, ...body } = r; return reply.code(code).send(body); }
+    return r;
+  });
   app.post('/api/health/fix', async (req, reply) => {
     const slug = req.body?.project;
     if (typeof slug !== 'string' || !slug) return reply.code(400).send({ error: 'project: a slug', field: 'project' });

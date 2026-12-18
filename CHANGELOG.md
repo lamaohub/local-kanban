@@ -8,6 +8,17 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.43]
+
+### Added
+
+- **Health → Permissions**: which commands Claude Code runs without asking you, and what it may never read. It names the allow rules of your settings and of each project that reach another computer, push, publish or delete — such a rule runs its commands unasked, and in auto mode past its check too — and the folders of keys (`~/.ssh`, `~/.aws`) and the `.env` files of projects no deny rule keeps Claude from reading. The board only reads the settings.
+- **Audit** under each project in Health: a task that has Claude run the audit of the instructions (`/doctor prompt-audit` of Claude Code 2.1.352) on the project and hand in the report as a note. It changes nothing; what to edit is yours.
+
+### Changed
+
+- Health no longer hides a rule with `paths:` or the CLAUDE.md of a subfolder past 40,000 characters inside the unfolded project: Claude Code gives only the start of such a file, and the row of the project, the summary and **Fix** now say so. **Fix** and the daily automation open a task to split it.
+
 ## [2.0.0-beta.42]
 
 ### Changed

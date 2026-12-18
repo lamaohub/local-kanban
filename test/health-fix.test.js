@@ -209,10 +209,12 @@ test('the page shows «Fix» on a long CLAUDE.md and on a heavy one, not on one 
   const at = src.indexOf('function projectHTML(');
   const fixAt = src.indexOf('const statusWord =');
   const box = { ...rules, tr: (s) => s, esc: (s) => String(s), ic: () => '', plural: (n, a, b) => (n === 1 ? a : b), num: String, size: () => '', DOT: ' · ',
-    stateHTML: () => '', fileHTML: () => '', opened: new Set(), fixes: {}, STATUS_LABELS: { todo: 'To do', doing: 'Doing', review: 'Review' },
+    stateHTML: () => '', fileHTML: () => '', opened: new Set(), fixes: {}, audits: {}, STATUS_LABELS: { todo: 'To do', doing: 'Doing', review: 'Review' },
     liveBadge: () => '', fmtNum: String, reviewHTML: () => '' };
   vm.createContext(box);
-  vm.runInContext(`${src.slice(fixAt, src.indexOf('\n}\n', fixAt) + 2)}\n${src.slice(at, src.indexOf('\n}\n', at) + 2)}\nthis.row = projectHTML;`, box);
+  const cutAt = src.indexOf('function cutTagHTML(');
+  const auditAt = src.indexOf('function auditHTML(');
+  vm.runInContext(`${src.slice(fixAt, src.indexOf('\n}\n', fixAt) + 2)}\n${src.slice(cutAt, src.indexOf('\n}\n', cutAt) + 2)}\n${src.slice(auditAt, src.indexOf('\n}\n', auditAt) + 2)}\n${src.slice(at, src.indexOf('\n}\n', at) + 2)}\nthis.row = projectHTML;`, box);
   const norms = { lines: 200, file_chars: 40000, total_chars: 120000 };
   const d = { norms, everywhere: { files: [], chars: 0, lines: 0 } };
   const row = (chars, lines) => box.row({ slug: 'x', name: 'X', main: { path: 'CLAUDE.md', chars, lines }, files: [], nested: [], chars, lines }, d);
@@ -288,7 +290,8 @@ test('GET /api/health/fixes names the open fix of each project, the newest, not 
 test('GET /api/health/fixes answers what openFixes knows — the page asks it on every look (CK-967)', async () => {
   const r = await app.inject({ method: 'GET', url: '/api/health/fixes', headers: { host } });
   assert.equal(r.statusCode, 200, 'the page asks a route the server does not have: every row of a fix stays as it was');
-  assert.deepEqual(r.json(), { fixes: JSON.parse(JSON.stringify(health.openFixes())) });
+  const { openAudits } = await import('../src/health-audit.js');
+  assert.deepEqual(r.json(), { fixes: JSON.parse(JSON.stringify(health.openFixes())), audits: JSON.parse(JSON.stringify(openAudits())) });
   assert.ok(Object.keys(r.json().fixes).length, 'no open fix to answer with — the test proves nothing');
 });
 
@@ -363,7 +366,7 @@ async function healthPage({ tr = (s) => s } = {}) {
     STATUS_LABELS: { backlog: 'Backlog', todo: 'To do', prep: 'Prep', doing: 'Doing', review: 'Review' },
     launchInClaude: async (o) => { launched.push({ keys: [...o.keys], project: o.project, text: o.text }); },
     taskPromptText: (k) => `Take ${k}`,
-    ...rules, renderStands: async () => {}, stopStands: () => {}, renderStart: async () => {}, stopStart: () => {}, localStore: { getItem: () => null, setItem() {} },
+    ...rules, renderStands: async () => {}, stopStands: () => {}, renderStart: async () => {}, stopStart: () => {}, renderPerms: async () => {}, stopPerms: () => {}, localStore: { getItem: () => null, setItem() {} },
   };
   const src = pageSrc('health.js');
   const imported = [...src.matchAll(/^import \{([^}]*)\} from '[^']+';$/gm)].flatMap((m) => m[1].split(',').map((n) => n.trim()).filter(Boolean));
@@ -576,4 +579,112 @@ test('«Fix» pressed twice while the first press opens and starts the task — 
   assert.equal(asked.filter((a) => a === 'POST /api/health/fix').length, 1, 'the second press asked for the task again');
   assert.equal(launched.length, 1, 'the second press started Claude a second time');
   setFix('cancelled');
+});
+
+const BIG_RULE = `---\npaths:\n  - "src/**"\n---\n${'a rule line\n'.repeat(4000)}`;
+function splitFolder(slug, prefix) {
+  const dir = join(tmp, 'work', slug);
+  mkdirSync(join(dir, '.claude', 'rules'), { recursive: true });
+  writeFileSync(join(dir, 'CLAUDE.md'), 'short\n');
+  writeFileSync(join(dir, '.claude', 'rules', 'big.md'), BIG_RULE);
+  const id = db.prepare('INSERT INTO projects (slug, prefix, name, path, next_task_no) VALUES (?, ?, ?, ?, 1)').run(slug, prefix, slug, dir).lastInsertRowid;
+  return { id, dir };
+}
+const setTasks = (projectId, status) => db.prepare('UPDATE tasks SET status = ? WHERE project_id = ? AND status NOT IN (\'done\', \'cancelled\')').run(status, projectId);
+
+test('CK-1137: a rule with paths: past the limit — «Fix» opens «Split the large instruction files» naming it; a CLAUDE.md past a norm goes first', async () => {
+  clearClaudes();
+  const { id, dir } = splitFolder('sp', 'SP');
+  const r = await fix('sp');
+  assert.equal(r.statusCode, 200, r.body);
+  const { key } = r.json();
+  const t = task(key);
+  assert.ok(['Split the large instruction files', '\u0420\u0430\u0437\u0440\u0435\u0437\u0430\u0442\u044c \u0431\u043e\u043b\u044c\u0448\u0438\u0435 \u0444\u0430\u0439\u043b\u044b \u0438\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u0439'].includes(t.title), t.title);
+  assert.equal(t.status, 'todo');
+  assert.ok(t.description.includes(`.claude/rules/big.md: ${BIG_RULE.length.toLocaleString('ru-RU')}`), `the task does not name the file and its size: ${t.description.slice(0, 300)}`);
+  assert.match(t.description, /https:\/\/code\.claude\.com\/docs\/en\/memory/);
+  assert.deepEqual((await fix('sp')).json(), { key, created: false }, 'a second press opened a second split');
+  assert.equal(health.openFixes().sp?.key, key, 'the section does not show the open split');
+  setTasks(id, 'review');
+  const rv = await fix('sp');
+  assert.deepEqual([rv.statusCode, rv.json().reason, rv.json().kind, rv.json().key], [409, 'review', 'split', key]);
+  setTasks(id, 'cancelled');
+  writeFileSync(join(dir, 'CLAUDE.md'), 'a line\n'.repeat(230)); // the own CLAUDE.md past a norm — that one first
+  const shrink = (await fix('sp')).json();
+  assert.match(task(shrink.key).title, / CLAUDE\.md$/, 'with a long CLAUDE.md «Fix» opened the split first');
+  setTasks(id, 'cancelled');
+  writeFileSync(join(dir, 'CLAUDE.md'), 'short\n');
+});
+
+test('CK-1137: the daily walk of the automation opens the split in the backlog, once', async () => {
+  const { kvSet } = await import('../src/db.js');
+  const { id } = splitFolder('sq', 'SQ');
+  const own = () => db.prepare('SELECT title, status FROM tasks WHERE project_id = ?').all(id);
+  kvSet('automations.health', '1');
+  try {
+    kvSet('automations.health.last', '0');
+    await health.tickHealth(app, Date.now());
+    assert.equal(own().length, 1, `the walk opened ${own().length} tasks for the project`);
+    assert.equal(own()[0].status, 'backlog', 'the automation started the task instead of leaving it to the person');
+    assert.doesNotMatch(own()[0].title, /CLAUDE\.md/, 'the walk opened «Shrink CLAUDE.md» for a CLAUDE.md within the norms');
+    kvSet('automations.health.last', '0');
+    await health.tickHealth(app, Date.now());
+    assert.equal(own().length, 1, 'the second walk opened the split again');
+  } finally { kvSet('automations.health', '0'); }
+});
+
+const audit = (project) => app.inject({ method: 'POST', url: '/api/health/audit', headers: { host }, payload: { project } });
+test('CK-1138: «Audit» opens a task in To do that tells Claude to change nothing; the open one is taken, one in Review said', async () => {
+  const { openAudits } = await import('../src/health-audit.js');
+  const hf = db.prepare("SELECT id FROM projects WHERE slug = 'hf'").get().id;
+  const own = (status) => db.prepare("UPDATE tasks SET status = ? WHERE project_id = ? AND title LIKE '%Claude Code%' AND status NOT IN ('done', 'cancelled')").run(status, hf);
+  claudeAt(folder, 'busy'); // the audit only reads: a Claude at work in the folder does not hold it
+  const r = await audit('hf');
+  assert.equal(r.statusCode, 200, r.body);
+  const { key, created } = r.json();
+  assert.equal(created, true);
+  const t = task(key);
+  assert.equal(t.status, 'todo');
+  for (const want of [/claude-api/, /prompt-audit/, /kb note/, /kb review/, /\.mcp\.json/]) assert.match(t.description, want);
+  assert.deepEqual((await audit('hf')).json(), { key, created: false });
+  assert.equal(openAudits().hf?.key, key);
+  own('backlog');
+  assert.deepEqual((await audit('hf')).json(), { key, created: false });
+  assert.equal(task(key).status, 'todo', 'the audit left in the backlog was not taken to To do');
+  own('review');
+  const rv = await audit('hf');
+  assert.deepEqual([rv.statusCode, rv.json().reason, rv.json().key], [409, 'review', key]);
+  own('cancelled');
+  assert.equal((await audit('hf')).json().created, true, 'a cancelled audit kept «Audit» from opening a new one');
+  own('cancelled');
+  assert.equal((await audit('nb')).statusCode, 200, 'a project without a CLAUDE.md of its own still has instructions to audit');
+  assert.deepEqual([(await audit('nf')).statusCode, (await audit('nf')).json().reason], [409, 'no-folder']);
+  assert.equal((await audit('nope')).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/health/audit', headers: { host }, payload: { project: 5 } })).statusCode, 400);
+  const answers = (await Promise.all(Array.from({ length: 20 }, () => audit('hf')))).map((x) => x.json());
+  assert.equal(answers.filter((a) => a.created).length, 1, 'presses at once opened several audits');
+  own('cancelled');
+  clearClaudes();
+});
+
+test('CK-1137/CK-1138: the row says a file is cut to its start; «Audit» opens its task and starts Claude, the row then names it', async () => {
+  clearClaudes();
+  const sp = db.prepare("SELECT id FROM projects WHERE slug = 'sp'").get().id;
+  setTasks(sp, 'cancelled');
+  const { page, box, asked, launched } = await healthPage();
+  await page.renderHealth({ force: true });
+  const row = rowOf(box, 'sp');
+  assert.match(row, /\.claude\/rules\/big\.md: Claude Code reads only its start/, 'the row does not say the rule is cut');
+  assert.match(row, /class="btn-ghost hl-fix" data-slug="sp" title="Open the task «Split the large instruction files»/, 'no «Fix» for the split');
+  assert.match(box.innerHTML, /files Claude Code cuts to their start:\u00a0\d/, 'the summary does not count the files cut to their start');
+  const btn = box.querySelectorAll('.hl-audit-btn').find((b) => b.dataset.audit === 'sp');
+  assert.equal(typeof btn?.onclick, 'function', 'no «Audit» under the files of the project');
+  click(btn);
+  await until(() => launched.length > 0 && asked.filter((a) => a === 'GET /api/health/fixes').length > 1);
+  const { openAudits } = await import('../src/health-audit.js');
+  const a = openAudits().sp;
+  assert.ok(a, 'no audit opened');
+  assert.deepEqual(launched, [{ keys: [a.key], project: 'sp', text: `Take ${a.key}` }], 'Claude was not started on the audit');
+  assert.match(rowOf(box, 'sp'), new RegExp(`class="hl-fix-key" href="#" data-key="${a.key}"`), 'the row does not name the audit');
+  setTasks(sp, 'cancelled');
 });

@@ -7,13 +7,14 @@ import { selectProject, styledAlert, styledConfirm } from './sidebar.js';
 import { refusalLine } from './unsaved.js';
 import { openDrawer } from './drawer.js';
 import { STATUS_LABELS, launchInClaude, taskPromptText } from './sse.js';
-import { fileState, fixStage, fixable, healthCounts, healthGroups, loadWords, reviewWords, startTotal, walkBarHTML } from './health-rules.js';
+import { cutFiles, fileState, fixKind, fixStage, healthCounts, healthGroups, loadWords, reviewWords, startTotal, walkBarHTML } from './health-rules.js';
 import { renderStands, stopStands } from './health-stands.js';
 import { renderStart, stopStart } from './health-start.js';
+import { renderPerms, stopPerms } from './health-perms.js';
 import { localStore } from './store.js';
 
 const TAB_KEY = 'kb.ui.healthTab';
-const TABS = ['files', 'stands', 'start'];
+const TABS = ['files', 'stands', 'start', 'perms'];
 let tab = 'files';
 try { const v = localStore.getItem(TAB_KEY); if (TABS.includes(v)) tab = v; } catch { /* private mode: the first one */ }
 let load = null;
@@ -42,7 +43,8 @@ function tabsHTML() {
   const b = (v, label, title) => `<button type="button" class="dr-btn${tab === v ? ' active' : ''}" data-hl-tab="${v}" role="tab" aria-selected="${tab === v}" title="${esc(tr(title))}">${esc(tr(label))}</button>`;
   return `<div class="now-bar hl-tabs"><div class="dash-range" role="tablist">${b('files', 'Instructions', 'How large the CLAUDE.md of each project is')}`
     + `${b('stands', 'Stands', 'The git worktrees left behind by tasks, and their branches')}`
-    + `${b('start', 'Start set', 'What a session of each project carries before its first step — tokens, from the transcripts')}</div></div>${loadHTML()}`;
+    + `${b('start', 'Start set', 'What a session of each project carries before its first step — tokens, from the transcripts')}`
+    + `${b('perms', 'Permissions', 'Which commands Claude Code runs without asking, and what it may never read')}</div></div>${loadHTML()}`;
 }
 // one listener on the section for the switch: both sections draw it anew on every paint
 let tabsWired = false;
@@ -57,6 +59,7 @@ function wireTabs() {
     drawnSig = '';
     if (tab !== 'stands') stopStands();
     if (tab !== 'start') stopStart();
+    if (tab !== 'perms') stopPerms();
     renderHealth().catch(() => {});
   });
 }
@@ -66,6 +69,7 @@ const DOCS_URL = 'https://code.claude.com/docs/en/memory';
 const REVIEW_DOCS_URL = 'https://code.claude.com/docs/en/code-review-customize';
 let last = null; // { at, d }
 let fixes = {};
+let audits = {};
 let drawnSig = '';
 const opened = new Set(); // the projects whose files are unfolded — kept through repaints
 
@@ -97,7 +101,8 @@ function fileHTML(f, norms) {
   return '<div class="hl-file">'
     + `<span class="hl-file-path" title="${esc(f.path)}">${esc(f.path)}</span>`
     + `<span class="hl-file-kind">${esc(kindWord(f))}</span>`
-    + `<span class="hl-file-size${st && st !== 'ok' ? ` hl-${st}` : ''}">${esc(size(f))}${f.skipped ? ` · ${esc(tr('over 4 MB — Claude Code skips it'))}` : ''}</span></div>`;
+    + `<span class="hl-file-size${st && st !== 'ok' ? ` hl-${st}` : ''}">${esc(size(f))}${f.skipped ? ` · ${esc(tr('over 4 MB — Claude Code skips it'))}` : ''}`
+    + `${(f.kind === 'nested' || f.kind === 'scoped') && f.chars > norms.file_chars ? `${DOT}${esc(tr('Claude Code reads only its start'))}` : ''}</span></div>`;
 }
 
 function projectHTML(p, d) {
@@ -109,18 +114,36 @@ function projectHTML(p, d) {
     : `<span class="hl-size muted">${esc(tr('no CLAUDE.md of its own'))}</span>`;
   const start = `<span class="hl-start${total.over ? ' hl-heavy' : ''}" title="${esc(tr('Everything a session reads when it starts in this folder, with your own files'))}">`
     + `${esc(tr('at the start'))}: ${esc(num(total.chars))} ${esc(plural(total.chars, 'character', 'characters'))}</span>`;
-  const button = `<button type="button" class="btn-ghost hl-fix" data-slug="${esc(p.slug)}" title="${esc(tr('Open the task «Shrink CLAUDE.md» and start Claude on it — only while nobody works in the folder of the project'))}">${esc(tr('Fix'))}</button>`;
-  const fix = fixHTML(fixes[p.slug], p.main && fixable(p.main, norms) ? button : '');
+  const kind = fixKind(p, norms);
+  const why = kind === 'split'
+    ? 'Open the task «Split the large instruction files» and start Claude on it — only while nobody works in the folder of the project'
+    : 'Open the task «Shrink CLAUDE.md» and start Claude on it — only while nobody works in the folder of the project';
+  const button = `<button type="button" class="btn-ghost hl-fix" data-slug="${esc(p.slug)}" title="${esc(tr(why))}">${esc(tr('Fix'))}</button>`;
+  const fix = fixHTML(fixes[p.slug], kind ? button : '');
   const files = [...p.files, ...p.nested];
   const body = files.length
     ? files.map((f) => fileHTML(f, norms)).join('')
     : `<div class="hl-file muted">${esc(tr('Claude Code reads nothing of this project at the start but your own files.'))}</div>`;
   const review = reviewWords(p.review, d.review_limits, { tr, fmtNum, plural });
-  const tag = review?.tag ? `<span class="hl-review-tag hl-heavy">${esc(review.tag)}</span>` : '';
+  const tag = (review?.tag ? `<span class="hl-review-tag hl-heavy">${esc(review.tag)}</span>` : '') + cutTagHTML(cutFiles(p, norms));
   return `<details class="hl-proj" data-slug="${esc(p.slug)}"${opened.has(p.slug) ? ' open' : ''}>`
     + `<summary class="hl-row">${ic('chevron', 13)}<span class="hl-main"><a class="hl-name" href="#" data-slug="${esc(p.slug)}">${esc(p.name)}</a>`
     + `<span class="hl-what">${what}${tag}</span></span>${start}${fix}</summary>`
-    + `<div class="hl-files">${body}${reviewHTML(p.review, review)}</div></details>`;
+    + `<div class="hl-files">${body}${reviewHTML(p.review, review)}${auditHTML(p)}</div></details>`;
+}
+
+function auditHTML(p) {
+  const button = `<button type="button" class="btn-ghost hl-audit-btn" data-audit="${esc(p.slug)}" title="${esc(tr('Open the task «Audit the Claude Code instructions» and start Claude on it'))}">${esc(tr('Audit'))}</button>`;
+  return '<div class="hl-file hl-audit">'
+    + `<span class="hl-audit-h">${esc(tr('Audit of the instructions'))}</span>`
+    + `<span class="hl-file-kind">${esc(tr('Claude reads the instructions of this project and yours, finds what is out of date or contradicts the rest, and leaves the report on the card — it changes nothing'))}</span>`
+    + `<span class="hl-file-size">${fixHTML(audits[p.slug], button)}</span></div>`;
+}
+
+function cutTagHTML(cut) {
+  if (!cut.length) return '';
+  const words = cut.length === 1 ? `${cut[0].path}: ${tr('Claude Code reads only its start')}` : `${tr('files Claude Code cuts to their start')}: ${cut.length}`;
+  return `<span class="hl-review-tag hl-heavy">${esc(words)}</span>`;
 }
 
 function reviewHTML(r, w) {
@@ -173,9 +196,11 @@ function awayHTML(p) {
 
 function paint(d) {
   const { own, bare, away } = healthGroups(d.projects, d.norms);
-  const n = healthCounts(own, d.norms);
-  const sum = own.length
-    ? [[tr('Own CLAUDE.md'), own.length], [tr('over 200 lines'), n.long], [tr('over 40,000 characters'), n.heavy]].map(([w, k]) => `${keepNumbers(w)}:${NB}${k}`).join(DOT)
+  const n = healthCounts(own, d.norms, bare);
+  const counts = [[tr('Own CLAUDE.md'), own.length], [tr('over 200 lines'), n.long], [tr('over 40,000 characters'), n.heavy]];
+  if (n.cut) counts.push([tr('files Claude Code cuts to their start'), n.cut]);
+  const sum = own.length || n.cut
+    ? counts.map(([w, k]) => `${keepNumbers(w)}:${NB}${k}`).join(DOT)
     : tr('No project of the board has a CLAUDE.md of its own.');
   const mine = d.everywhere.files.length
     ? `<div class="panel hl-list"><details class="hl-proj" data-slug="__mine"${opened.has('__mine') ? ' open' : ''}><summary class="hl-row">${ic('chevron', 13)}`
@@ -205,12 +230,40 @@ function paint(d) {
   box.querySelectorAll('.hl-fix').forEach((b) => {
     b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); fixProject(b.dataset.slug, b); }; // a click in <summary> folds it
   });
+  box.querySelectorAll('.hl-audit-btn').forEach((b) => {
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); auditProject(b.dataset.audit, b); };
+  });
+}
+
+const auditing = new Set(); // a second press while the first one opens and starts the task
+async function auditProject(slug, btn) {
+  if (!slug || auditing.has(slug)) return;
+  auditing.add(slug);
+  btn.disabled = true;
+  try {
+    let r;
+    try { r = await api('POST', '/api/health/audit', { project: slug }, { quiet: true }); } catch (e) {
+      const b = e.body || {};
+      if (b.reason === 'review' && b.key) {
+        styledConfirm(`${tr('The last audit of this project waits for your review')}: ${b.key}.`, { okLabel: `${tr('Open')} ${b.key}` })
+          .then((ok) => { if (ok) openDrawer(b.key); });
+      } else styledAlert(refusalLine('Could not open the task', e, tr));
+      return;
+    }
+    await launchInClaude({ text: taskPromptText(r.key), project: slug, keys: [r.key], btn });
+  } finally {
+    auditing.delete(slug);
+    btn.disabled = false;
+  }
+  renderHealth().catch(() => {}); // the row shows the task and its Claude at once
 }
 
 const fixing = new Set(); // a second press while the first one opens and starts the task
 /** The words of a refusal «Claude works there»: what holds the folder. */
-export function busyWords(b) {
-  const parts = [tr('Claude works in the folder of this project — fix its CLAUDE.md once that work is over.')];
+export function busyWords(b, kind = 'shrink') {
+  const parts = [tr(kind === 'split'
+    ? 'Claude works in the folder of this project — split its instruction files once that work is over.'
+    : 'Claude works in the folder of this project — fix its CLAUDE.md once that work is over.')];
   if (b.keys?.length) parts.push(`${tr('Tasks in work')}: ${b.keys.join(', ')}.`);
   if (b.sessions) parts.push(`${tr('Claude sessions at work there')}: ${b.sessions}.`);
   return parts.join(' ');
@@ -223,9 +276,11 @@ async function fixProject(slug, btn) {
     let r;
     try { r = await api('POST', '/api/health/fix', { project: slug }, { quiet: true }); } catch (e) {
       const b = e.body || {};
-      if (b.reason === 'busy') styledAlert(busyWords(b));
+      const kind = fixKind(last?.d.projects.find((x) => x.slug === slug), last?.d.norms || {}) || 'shrink';
+      if (b.reason === 'busy') styledAlert(busyWords(b, kind));
       else if (b.reason === 'review' && b.key) {
-        styledConfirm(`${tr('The last fix of this CLAUDE.md waits for your review')}: ${b.key}.`, { okLabel: `${tr('Open')} ${b.key}` })
+        const waits = b.kind === 'split' ? 'The last split of the instruction files waits for your review' : 'The last fix of this CLAUDE.md waits for your review';
+        styledConfirm(`${tr(waits)}: ${b.key}.`, { okLabel: `${tr('Open')} ${b.key}` })
           .then((ok) => { if (ok) openDrawer(b.key); });
       } else styledAlert(refusalLine('Could not open the task', e, tr));
       return;
@@ -263,15 +318,20 @@ export function repaintHealth() {
   if (sig !== drawnSig) { drawnSig = sig; paint(last.d); }
 }
 // the badge itself, not only state.live: a question of its Claude (hasAsk) outranks the state of the session
-const sigOf = (d) => JSON.stringify([d, fixes, Object.values(fixes).map((f) => liveBadge({ id: f.id, status: f.status }))]);
+const sigOf = (d) => JSON.stringify([d, fixes, audits, [...Object.values(fixes), ...Object.values(audits)].map((f) => liveBadge({ id: f.id, status: f.status }))]);
 async function loadFixes() {
-  try { fixes = (await api('GET', '/api/health/fixes', undefined, { quiet: true })).fixes || {}; } catch { /* the last ones stay */ }
+  try {
+    const r = await api('GET', '/api/health/fixes', undefined, { quiet: true });
+    fixes = r.fixes || {};
+    audits = r.audits || {};
+  } catch { /* the last ones stay */ }
 }
 export async function renderHealth({ force = false } = {}) {
   wireTabs();
   loadLoad();
   if (tab === 'stands') return renderStands(tabsHTML());
   if (tab === 'start') return renderStart(tabsHTML(), () => tab === 'start' && state.slug === HEALTH);
+  if (tab === 'perms') return renderPerms(tabsHTML(), () => tab === 'perms' && state.slug === HEALTH);
   if (last && !force && Date.now() - last.at < FRESH_MS) {
     await loadFixes();
     if (state.slug !== HEALTH || tab !== 'files') return;

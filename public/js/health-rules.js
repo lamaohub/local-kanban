@@ -9,6 +9,15 @@ export function fileState(f, norms) {
 
 export const fixable = (main, norms) => ['heavy', 'long'].includes(fileState(main, norms));
 
+/** The files of a project loaded on demand that Claude Code cuts to their start. Pure. */
+export const cutFiles = (p, norms) => (p?.nested || []).filter((f) => f.chars > norms.file_chars);
+/** What «Fix» of a project opens: 'shrink' — its own CLAUDE.md past a norm; else 'split' — files cut to their start; else
+    null. The server opens the same task (src/auto-health.js), so the button and the API never disagree. */
+export function fixKind(p, norms) {
+  if (p?.main && fixable(p.main, norms)) return 'shrink';
+  return cutFiles(p, norms).length ? 'split' : null;
+}
+
 const FIX_WORK = new Set(['prep', 'doing', 'ready', 'deploy']);
 export function fixStage(fix) {
   if (!fix) return 'none';
@@ -31,8 +40,9 @@ export function healthGroups(projects, norms) {
     else if (p.main) own.push(p);
     else bare.push(p);
   }
-  own.sort((a, b) => (RANK[fileState(a.main, norms)] - RANK[fileState(b.main, norms)]) || (b.main.chars - a.main.chars));
-  bare.sort((a, b) => b.chars - a.chars);
+  const rank = (p) => (cutFiles(p, norms).length ? RANK.heavy : RANK[fileState(p.main, norms)]);
+  own.sort((a, b) => (rank(a) - rank(b)) || (b.main.chars - a.main.chars));
+  bare.sort((a, b) => (cutFiles(b, norms).length - cutFiles(a, norms).length) || (b.chars - a.chars));
   return { own, bare, away };
 }
 
@@ -42,14 +52,14 @@ export function startTotal(p, everywhere, norms) {
   return { chars, over: chars > norms.total_chars };
 }
 
-/** How many of the projects with their own CLAUDE.md are long and how many heavy. */
-export function healthCounts(own, norms) {
-  const n = { long: 0, heavy: 0 };
+export function healthCounts(own, norms, bare = []) {
+  const n = { long: 0, heavy: 0, cut: 0 };
   for (const p of own) {
     const s = fileState(p.main, norms);
     if (s === 'heavy') n.heavy++;
     if (s !== 'ok') n.long++;
   }
+  for (const p of [...own, ...bare]) n.cut += cutFiles(p, norms).length;
   return n;
 }
 
@@ -227,4 +237,39 @@ export function reviewWords(r, limits, { tr, fmtNum, plural }) {
   const state = { 'not-repo': tr('the folder is not in a git repository'), 'no-git': tr('git is not found on this computer') }[r.state]
     || tr('could not ask git');
   return { tag: '', state, detail: '', warn }; // outside git there is no default branch to speak of
+}
+
+const PERM_WHY = {
+  remote: 'reaches another computer',
+  network: 'sends and fetches over the network',
+  push: 'pushes with your keys — a rule like this matches git push --force too',
+  github: 'acts on GitHub with your account: merges, releases, deletes',
+  publish: 'publishes a package for everyone',
+  delete: 'deletes files or work not committed yet',
+  sudo: 'runs as the administrator',
+  infra: 'drives containers and clusters',
+  database: 'reads and changes a database',
+  kill: 'stops processes, the board\'s own too',
+  all: 'every command — auto mode drops a rule this broad, the other modes do not',
+};
+const PERM_WHERE = { user: 'your settings, every project', project: '.claude/settings.json of the project', local: '.claude/settings.local.json of the project' };
+export function permWords(f, { tr }) {
+  const where = tr(PERM_WHERE[f.level] || f.level);
+  if (f.what === 'keys') {
+    return { head: f.name, why: tr('keys — no deny rule keeps Claude from reading them'), fix: `${tr('Add to permissions.deny')}: ${f.suggest}`, where };
+  }
+  if (f.what === 'env') {
+    return { head: f.names.join(', '), why: tr('secrets — no deny rule keeps Claude from reading them'), fix: `${tr('Add to permissions.deny')}: ${f.suggest.join(', ')}`, where };
+  }
+  if (f.what === 'bypass') {
+    return { head: f.rule, why: tr('every tool runs unasked, with no check at all'), fix: tr('Remove it, or start such sessions only on purpose'), where };
+  }
+  // the advice of an allow rule is the same for all of them — the page says it once under the block (`shared`)
+  return {
+    head: f.rule,
+    why: `${tr(PERM_WHY[f.what] || f.what)}; ${tr('runs without asking, and in auto mode without its check')}`,
+    fix: tr('Remove such a rule from permissions.allow or narrow it; what you trust in auto mode, say in autoMode.allow — its check still sees each command.'),
+    where,
+    shared: true,
+  };
 }

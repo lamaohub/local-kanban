@@ -82,6 +82,8 @@ These are deliberate and predate most of the features. Changes that break them n
 | `src/routes/horizons.js` | time-horizon goals |
 | `src/health.js`, `src/routes/health.js` | "Health": how big the instructions Claude Code reads in each project are (CLAUDE.md up the folders, imports, rules, auto memory) against the norms of its docs and its own warnings; what loads only on demand — the CLAUDE.md of subfolders and the rules with `paths:` — apart; and the REVIEW.md of each project's repository as code review reads it, from the default branch — a copy only in the working tree or another branch is a warning |
 | `src/ssh-hosts.js`, `public/js/host-pick.js` | the «SSH host» field offers the hosts this computer already reaches: servers of the board's projects, aliases of `~/.ssh/config`, hosts of `known_hosts` — names only |
+| `src/health-audit.js` | "Health → Audit": the task that has Claude run the audit of a project's instructions (`/doctor prompt-audit`, through the claude-api skill) and hand in the report — it changes nothing |
+| `src/permission-check.js` | "Health → Permissions": the allow rules that run commands unasked (and past auto mode's check), the folders of keys and the `.env` files no deny rule covers; read only |
 | `src/stands.js` | "Health → Stands": the git worktrees left behind by tasks — free to remove, with work not in main, or busy — and the task that removes the free ones (the board itself removes nothing) |
 | `src/import-vibe.js`, `src/routes/import.js` | the export archive of vibe-kanban put on the board: the zip read by its central directory, its CSV, statuses and priorities mapped, parents as links, pictures as attachments; an issue imported once is skipped the next time (`imported_tasks`) |
 | `src/slow-watch.js` | the board notices when it is slow: the delay of its event loop and the time of its answers by route, a minute at a time — the error log on a slow minute, a line in Health |
@@ -377,7 +379,7 @@ Review". A rule fires once and goes to the section's history, or, set to repeat,
 rule starts at most 10 checks a day, and at most 2 checks run on the board at once. Other kinds of rule start the next batch of To do once a project is finished, or run a
 check or the grooming of the backlog on a schedule. After eight hours of silence the board
 opens with a summary of what was handed in, accepted, returned or got stuck. Another switch opens a task in the backlog for a
-CLAUDE.md past its norm (`src/auto-health.js`). A switch of the section makes the
+CLAUDE.md past its norm, or for a file loaded on demand that Claude Code cuts to its start (`src/auto-health.js`). A switch of the section makes the
 board go on with interrupted sessions by itself (`src/auto-resume.js`): one a minute, at most 3 times in a row, never one
 that waits for the person. The same switch lets the board tell its own Claude to go on after a broken connection to the API
 (`src/api-break.js`); off, every break waits for the person. The server runs it (`src/automations.js`, a look every

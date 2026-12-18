@@ -2843,7 +2843,15 @@ a.hl-name:hover { color: var(--accent); }
 .hl-fixing { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
 .hl-fix-key { color: var(--text); font-variant-numeric: tabular-nums; }
 .hl-fixing .card-live { font-size: 12px; }
+.hl-audit-btn { flex: none; font-size: 12px; padding: 3px 10px; }
+.hl-audit { margin-top: 4px; }
+.hl-audit-h { grid-column: 1; color: var(--text); }
+.hp-block .hl-files { padding-left: 0; }
+.hp-fix { color: var(--text); }
+.hp-advice { font-size: 12px; line-height: 1.4; margin-top: 2px; }
 .hl-tabs { margin-bottom: 2px; }
+.hl-tabs .dash-range { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; box-sizing: border-box; }
+.hl-tabs .dr-btn { white-space: nowrap; }
 .hl-walk { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 4px; max-width: 520px; }
 .hl-walk-h { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
 .hl-walk-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
