@@ -265,7 +265,7 @@ show it in the card of the task and take your answer there. Claude keeps its own
 side answers first wins. Add the PermissionRequest hook to `~/.claude/settings.json`:
 
 ```json
-"hooks": { "PermissionRequest": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "command -v kb >/dev/null && exec kb hook permission || true", "timeout": 1800 } ] } ] }
+"hooks": { "PermissionRequest": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "command -v kb >/dev/null && exec kb hook permission || true", "timeout": 86400 } ] } ] }
 ```
 
 The hook steps aside at once when the board is not running or the session works on no task of the board.

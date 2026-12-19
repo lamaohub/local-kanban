@@ -1,5 +1,9 @@
 
-export const HOOK_TIMEOUT_S = 1800; // Claude Code stops the hook after 30 minutes (its `timeout` in settings.json)
+// Claude Code stops the hook after this long (its `timeout` in settings.json). A day, not half an hour: the person
+// comes back to a question when they come back — an hour, a night — and a hook that gave up left the card with a copy
+// of the terminal instead of the form, while Claude's own dialog kept waiting. The hook costs a sleeping
+// process and a long poll every POLL_HOLD_MS; Claude Code stops it as soon as the dialog is answered there.
+export const HOOK_TIMEOUT_S = 24 * 3600;
 // kb stops waiting a minute before Claude Code would kill it, and the board drops the request a minute before
 // that (ASK_LIFETIME_MS in claude-asks.js): each side ends its wait itself, in this order
 export const HOOK_WAIT_MS = HOOK_TIMEOUT_S * 1000 - 60_000;
@@ -142,15 +146,18 @@ export function planInstall(settings, kb) {
   const mine = ourHooks(list);
   if (mine.length) {
     const stale = mine.filter((h) => h.command !== want || h.timeout !== HOOK_TIMEOUT_S);
+    // an entry that differs only in its timeout was written by an earlier board — nothing moved
+    const span = (h) => (h.command === want ? `${h.command} (timeout ${h.timeout ?? '—'} s)` : h.command);
     if (!stale.length) changes.push({ part: 'PermissionRequest', action: 'already' });
     else {
       // rewritten in place: the group, its matcher and whatever sits next to it stay where they are
-      const from = stale[0].command;
+      const from = span(stale[0]);
       s.hooks.PermissionRequest = list.map((g) => (isObj(g) && Array.isArray(g.hooks)
         ? { ...g, hooks: g.hooks.map((h) => (isObj(h) && isOurs(h.command, 'hook') ? { ...h, command: want, timeout: HOOK_TIMEOUT_S } : h)) }
         : g));
-      const older = stale.every((h) => h.command === `${kb} hook permission`);
-      changes.push({ part: 'PermissionRequest', action: 'update', from, to: want, ...(older ? { older: true } : {}) });
+      const older = stale.every((h) => h.command === `${kb} hook permission` || h.command === want);
+      const to = from === stale[0].command ? want : `${want} (timeout ${HOOK_TIMEOUT_S} s)`;
+      changes.push({ part: 'PermissionRequest', action: 'update', from, to, ...(older ? { older: true } : {}) });
     }
   } else if (list !== undefined && !Array.isArray(list)) {
     changes.push({ part: 'PermissionRequest', action: 'skip' });

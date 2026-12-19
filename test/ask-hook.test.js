@@ -25,7 +25,7 @@ test('the board\'s Claude gets the hook for its questions only, by the board\'s 
   assert.equal(h.type, 'command');
   assert.match(h.command, /bin\/kb hook permission \|\| true$/);
   assert.match(h.command, /KB_URL=http:\/\/127\.0\.0\.1:3101 exec /, 'the hook would ask another board');
-  assert.equal(h.timeout, 1800);
+  assert.equal(h.timeout, 86400, 'the board\'s Claude gives up its question to the terminal before a day');
   assert.deepEqual(Object.keys(s), ['hooks'], 'more than the hook goes to Claude');
   assert.equal(statSync(args[1]).mode & 0o077, 0, 'the file is open to other users of the machine');
 });

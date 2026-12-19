@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.46]
+
+### Fixed
+
+- A question, a permission or a plan Claude asks now waits on the card for a day, not half an hour: an answer given after 30 minutes no longer finds a copy of the terminal where the form was, while Claude's own dialog kept waiting. A hook connected by an earlier board keeps its half hour until Settings → Claude Code → Connect brings the entry up to date; the page calls it an entry from an earlier version, not one whose paths moved.
+
 ## [2.0.0-beta.45]
 
 ### Fixed

@@ -263,7 +263,7 @@ pm2), а каталог Claude Code — не `~/.claude`: иначе запис�
 первый, тот и действует. Добавь хук PermissionRequest в `~/.claude/settings.json`:
 
 ```json
-"hooks": { "PermissionRequest": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "command -v kb >/dev/null && exec kb hook permission || true", "timeout": 1800 } ] } ] }
+"hooks": { "PermissionRequest": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "command -v kb >/dev/null && exec kb hook permission || true", "timeout": 86400 } ] } ] }
 ```
 
 Хук сразу уступает, если доска не запущена или сессия не работает ни над одной задачей доски.
