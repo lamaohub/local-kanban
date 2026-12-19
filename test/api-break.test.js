@@ -193,6 +193,12 @@ test('with «Go on with interrupted work» off the board types nothing: every br
   brk.setBreakDeps({ queued: () => [], atPrompt: async () => 'idle', fieldEmpty: async () => true, breakNow: async () => ({ uuid: 'off-1' }),
     task: () => ({ id: 1, key: 'AB-1', status: 'doing' }), say: async () => { said += 1; return { ok: true }; } });
   try {
+    // never touched — the state of a fresh board and of the owner's: off, not «on until switched off»
+    db.prepare("DELETE FROM kv WHERE key = 'automations.resume'").run();
+    assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0), 'stuck', 'a board where the switch was never touched');
+    await brk.recoverDue(t0 + brk.RECOVER_PAUSES_MS.at(-1) * 2);
+    assert.equal(said, 0, 'nothing typed while the switch was never touched');
+    brk.settleBreak('off');
     kvSet('automations.resume', '0');
     assert.equal(brk.breakState('off', { uuid: 'off-1' }, { board: true, task: 1 }, t0), 'stuck', 'the card says «the answer broke off» at once');
     await brk.recoverDue(t0 + brk.RECOVER_PAUSES_MS.at(-1) * 2);

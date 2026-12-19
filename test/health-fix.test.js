@@ -603,6 +603,7 @@ test('CK-1137: a rule with paths: past the limit — «Fix» opens «Split the l
   assert.equal(t.status, 'todo');
   assert.ok(t.description.includes(`.claude/rules/big.md: ${BIG_RULE.length.toLocaleString('ru-RU')}`), `the task does not name the file and its size: ${t.description.slice(0, 300)}`);
   assert.match(t.description, /https:\/\/code\.claude\.com\/docs\/en\/memory/);
+  for (const want of [/\u043d\u0438 \u043e\u0434\u043d\u0430 \u0441\u0442\u0440\u043e\u043a\u0430 \u043d\u0435 \u0442\u0435\u0440\u044f\u0435\u0442\u0441\u044f|no line is lost/, /paths:/]) assert.match(t.description, want);
   assert.deepEqual((await fix('sp')).json(), { key, created: false }, 'a second press opened a second split');
   assert.equal(health.openFixes().sp?.key, key, 'the section does not show the open split');
   setTasks(id, 'review');
@@ -646,6 +647,8 @@ test('CK-1138: «Audit» opens a task in To do that tells Claude to change nothi
   const t = task(key);
   assert.equal(t.status, 'todo');
   for (const want of [/claude-api/, /prompt-audit/, /kb note/, /kb review/, /\.mcp\.json/]) assert.match(t.description, want);
+  // nothing holds the audit to reading but its words (it starts as ▶ does): change no file, apply nothing
+  for (const want of [/\u0424\u0430\u0439\u043b\u044b \u043d\u0435 \u043c\u0435\u043d\u044f\u0442\u044c|Change no file/, /\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0442\u044c|Apply nothing/]) assert.match(t.description, want);
   assert.deepEqual((await audit('hf')).json(), { key, created: false });
   assert.equal(openAudits().hf?.key, key);
   own('backlog');
@@ -657,7 +660,10 @@ test('CK-1138: «Audit» opens a task in To do that tells Claude to change nothi
   own('cancelled');
   assert.equal((await audit('hf')).json().created, true, 'a cancelled audit kept «Audit» from opening a new one');
   own('cancelled');
+  assert.equal(openAudits().hf, undefined, 'the row kept a closed audit');
   assert.equal((await audit('nb')).statusCode, 200, 'a project without a CLAUDE.md of its own still has instructions to audit');
+  db.prepare("UPDATE projects SET archived = 1 WHERE slug = 'nb'").run();
+  try { assert.equal((await audit('nb')).statusCode, 400, 'an archived project got an audit'); } finally { db.prepare("UPDATE projects SET archived = 0 WHERE slug = 'nb'").run(); }
   assert.deepEqual([(await audit('nf')).statusCode, (await audit('nf')).json().reason], [409, 'no-folder']);
   assert.equal((await audit('nope')).statusCode, 404);
   assert.equal((await app.inject({ method: 'POST', url: '/api/health/audit', headers: { host }, payload: { project: 5 } })).statusCode, 400);

@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.44]
+
+### Changed
+
+- The tests now also guard what a few checks of the last two releases let through unseen: with «Go on with interrupted work» never touched the board types no «go on» after a broken connection; the task to split a large instruction file says no line may be lost; the Audit task tells Claude to change no file and apply nothing; a closed audit leaves the row of its project, and an archived project gets none; Health → Permissions never sends out the `env` of a settings file or the values of a `.env`. No behaviour changed.
+
 ## [2.0.0-beta.43]
 
 ### Added

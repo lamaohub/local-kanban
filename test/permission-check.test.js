@@ -75,14 +75,18 @@ test('the picture: the person\'s rules and the folders of keys, a project\'s rul
 });
 
 test('GET /api/health/permissions answers the picture of the board\'s projects', async () => {
-  json(join(claude, 'settings.json'), { permissions: { allow: ['Bash(curl *)'] } });
+  json(join(claude, 'settings.json'), { permissions: { allow: ['Bash(curl *)'] }, env: { API_KEY: 'user-secret-7f3a' } });
   const dir = join(tmp, 'board');
   mkdirSync(dir, { recursive: true });
+  json(join(dir, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(gh *)'] }, env: { TOKEN: 'local-secret-9c1d' } });
+  writeFileSync(join(dir, '.env'), 'DB_PASSWORD=env-secret-2b8e\n');
   db.prepare("INSERT INTO projects (slug, prefix, name, path, next_task_no) VALUES ('pm', 'PM', 'Perms', ?, 1)").run(dir);
   const r = await app.inject({ method: 'GET', url: '/api/health/permissions' });
   assert.equal(r.statusCode, 200, r.body);
   assert.deepEqual(r.json().user.findings.filter((f) => f.rule).map((f) => f.rule), ['Bash(curl *)']);
   assert.ok(r.json().projects.some((p) => p.slug === 'pm'));
+  for (const secret of ['user-secret-7f3a', 'local-secret-9c1d', 'env-secret-2b8e']) assert.ok(!r.body.includes(secret), `the answer carries a secret: ${secret}`);
+  assert.ok(r.json().projects.find((p) => p.slug === 'pm').findings.some((f) => f.rule === 'Bash(gh *)'), 'the local file of the project is not read');
   const { ownerOnly } = await import('../src/share.js');
   assert.ok(ownerOnly('GET', '/api/health/permissions'), 'a guest of the Wi-Fi door reads the owner\'s rules');
 });
