@@ -407,7 +407,9 @@ board checks every 3 s and stays silent while nothing changes.
   `{id, task_id, key, project, session_id, agent_id, kind, tool, input, permission_mode, created_at}` with `kind` one of
   `permission`, `question` (AskUserQuestion), `plan` (ExitPlanMode). `GET /api/asks/:id/wait` is the hook's long poll: `{decision}`
   in the hook's own shape, `{pending: true}` after 25 s, `{gone: true}` when the request is over — except that an answer already delivered is
-  given again for a minute, so a poll that crossed the delivery does not lose it. `GET /api/asks` lists what waits;
+  given again for a minute, so a poll that crossed the delivery does not lose it. A request the board never held is
+  `{gone: true, unknown: true, started_at}`: the board was restarted while the hook waited, and `kb hook permission` hands the
+  request in again when `started_at` is after it asked. `GET /api/asks` lists what waits;
   `GET /api/asks/:id` says what became of one request — `{state: "pending"}`, `{state: "answered"}` (the board has an answer the
   hook has not taken yet), `{state: "ended", outcome}` for half an hour after it left, or 404 `{reason: "unknown", started_at}` for
   a request the board does not know (`started_at` — when the board started: a request older than that was lost in a restart).

@@ -35,7 +35,7 @@ const answered = new Map(); // id → decision, for ANSWER_KEEP_MS after it went
 const ENDED_KEEP_MS = 30 * 60_000;
 const ENDED_MAX = 500;
 const ended = new Map(); // id → {outcome, at}
-export const STARTED_AT = new Date().toISOString();
+export let STARTED_AT = new Date().toISOString(); // `let` for the tests' restart, below
 function remember(id, outcome) {
   ended.set(id, { outcome, at: Date.now() });
   const now = Date.now();
@@ -125,11 +125,9 @@ export function createAsk(body) {
   return publicShape(a);
 }
 
-/** One long poll of the hook: `{decision}` once answered, `{pending: true}` after `hold` ms, `{gone: true}` when
-    the request is no more. `onClose(fn)` hooks the end of the HTTP request, so a dropped poll counts as ended. */
 export function waitAsk(id, { hold = pollHold, onClose = () => {} } = {}) {
   const a = asks.get(id);
-  if (!a) return Promise.resolve(answered.has(id) ? { decision: answered.get(id) } : { gone: true });
+  if (!a) return Promise.resolve(answered.has(id) ? { decision: answered.get(id) } : ended.has(id) ? { gone: true } : { gone: true, unknown: true });
   if (a.decision) { deliver(a); return Promise.resolve({ decision: a.decision }); }
   return new Promise((resolve) => {
     let done = false;
@@ -282,9 +280,10 @@ export function historyLine(a) {
 }
 
 /** Tests only: forget every request. */
-export function resetAsks() {
+export function resetAsks({ restarted = false } = {}) {
   for (const a of [...asks.values()]) { clearTimeout(a.goneTimer); clearTimeout(a.lifeTimer); }
   asks.clear();
   answered.clear();
   ended.clear();
+  if (restarted) STARTED_AT = new Date().toISOString();
 }

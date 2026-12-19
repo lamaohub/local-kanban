@@ -3,6 +3,8 @@ export const HOOK_TIMEOUT_S = 1800; // Claude Code stops the hook after 30 minut
 // kb stops waiting a minute before Claude Code would kill it, and the board drops the request a minute before
 // that (ASK_LIFETIME_MS in claude-asks.js): each side ends its wait itself, in this order
 export const HOOK_WAIT_MS = HOOK_TIMEOUT_S * 1000 - 60_000;
+// takes a while, and the board that comes back is handed the request again. Claude's own dialog is live meanwhile.
+export const HOOK_BOARD_BACK_MS = 120_000;
 
 /** A word for /bin/sh: plain words as they are, anything else in single quotes. */
 export function shellWord(s) {

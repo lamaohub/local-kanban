@@ -6,7 +6,7 @@ import { parsePm2Services } from '../src/pm2-services.js';
 import { closeSync, readFileSync, statSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { checksLine, memoryText, moneyText, tokensText } from '../public/js/usage-rules.js';
-import { HOOK_WAIT_MS } from '../src/claude-hooks.js';
+import { HOOK_BOARD_BACK_MS, HOOK_WAIT_MS } from '../src/claude-hooks.js';
 import { claudeDir } from '../src/config.js';
 import { foreignFolder, folderWarning, startFolder } from '../src/session-folder.js';
 
@@ -450,9 +450,16 @@ async function statusline() {
 // kb ends its wait itself. The answer goes back to Claude Code as `hookSpecificOutput.decision`. Claude Code
 // keeps its own dialog meanwhile and takes whichever answer comes first; when the person answers there, it
 // stops this process.
-// Whatever goes wrong — no board, a board that does not know this session, a board that went away mid-wait —
+// Whatever goes wrong — no board, a board that does not know this session, a board that is gone for good —
 // the hook prints nothing and exits 0: Claude Code then simply keeps asking in its own dialog.
+// A restart of the board while the hook waits (an update, a release) is not «gone for good»: requests live in the
+// board's memory, so the board that comes back does not know this one. kb waits for it up to BOARD_BACK_MS and, told
+// the request is unknown to a board started after it asked, hands it in again — Claude still waits for the answer.
+// An answer given meanwhile in Claude's own dialog ends this process, so the card never shows a request twice.
 const HOOK_POLL_MS = 40_000; // the board holds a poll for 25 s; a poll that takes longer is lost
+// KB_HOOK_BACK_MS: the tests' shorter wait for a board gone for good; it can only shorten HOOK_BOARD_BACK_MS
+const BOARD_BACK_MS = Math.min(Number(process.env.KB_HOOK_BACK_MS) || HOOK_BOARD_BACK_MS, HOOK_BOARD_BACK_MS);
+const HAND_IN_AGAIN = 5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function hookPermission() {
@@ -460,34 +467,54 @@ async function hookPermission() {
   let input = null;
   try { input = JSON.parse(await readStdin()); } catch { return; }
   if (!input || input.hook_event_name !== 'PermissionRequest') return;
-  let ask = null;
-  try {
+  // the request handed to the board: its id, or null when the board does not take it (no task for the session)
+  const handIn = async () => {
     const r = await fetch(BASE + '/api/asks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
       signal: AbortSignal.timeout(3000),
     });
-    if (r.ok) ask = await r.json();
-  } catch { return; }
-  if (!ask || typeof ask.id !== 'string') return;
+    const a = r.ok ? await r.json() : null;
+    return a && typeof a.id === 'string' ? a.id : null;
+  };
+  let id = null;
+  let askedAt = Date.now();
+  try { id = await handIn(); } catch { return; }
+  if (!id) return;
   const deadline = Date.now() + HOOK_WAIT_MS;
-  let misses = 0;
+  let downSince = 0;
+  let again = 0;
   while (Date.now() < deadline) {
     let d = null;
     try {
-      const r = await fetch(`${BASE}/api/asks/${encodeURIComponent(ask.id)}/wait`, { signal: AbortSignal.timeout(HOOK_POLL_MS) });
+      const r = await fetch(`${BASE}/api/asks/${encodeURIComponent(id)}/wait`, { signal: AbortSignal.timeout(HOOK_POLL_MS) });
       if (!r.ok) return;
       d = await r.json();
-      misses = 0;
+      downSince = 0;
     } catch {
-      if (++misses >= 5) return; // the board is gone for good
+      downSince ||= Date.now();
+      if (Date.now() - downSince > BOARD_BACK_MS) return; // the board is gone for good
       await sleep(1000);
       continue;
     }
     if (d && d.decision && (d.decision.behavior === 'allow' || d.decision.behavior === 'deny')) {
       writeAndClose(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: d.decision } }));
       return;
+    }
+    // A board older than that lost it otherwise (forgotten long ago) — that one steps aside, as before.
+    if (d && d.gone && d.unknown && Date.parse(d.started_at) >= askedAt - 2000 && again < HAND_IN_AGAIN) {
+      let fresh;
+      try { fresh = await handIn(); } catch { // still starting: ask again on the next look
+        downSince ||= Date.now();
+        await sleep(1000);
+        continue;
+      }
+      if (!fresh) return; // the session has no task on this board
+      again += 1;
+      askedAt = Date.now();
+      id = fresh;
+      continue;
     }
     if (!d || d.gone) return;
   }

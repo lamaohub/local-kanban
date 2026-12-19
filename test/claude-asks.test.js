@@ -508,7 +508,7 @@ test('kb hook permission steps aside at once: no task, no board, not its event, 
 
 // A board that does not answer is no board: kb must not hold Claude's dialog on it. A port that takes the connection
 // and never answers (a frozen board, another program on it) gets 3 s; a board that took the request and then went
-// away gets a few tries a second apart. Either way Claude Code gets nothing and keeps asking in its own dialog.
+// nothing and keeps asking in its own dialog, which stays live all the while.
 test('kb hook permission does not wait on a board that does not answer', { timeout: 60000 }, async () => {
   const net = await import('node:net');
   const http = await import('node:http');
@@ -529,7 +529,7 @@ test('kb hook permission does not wait on a board that does not answer', { timeo
   try {
     const quiet = await within(hook(request(), { KB_URL: await listen(silent) }), 15000, 'a port that never answers');
     assert.deepEqual([quiet.code, quiet.stdout], [0, '']);
-    const gone = await within(hook(request(), { KB_URL: await listen(goneAway) }), 15000, 'a board that went away mid-wait');
+    const gone = await within(hook(request(), { KB_URL: await listen(goneAway), KB_HOOK_BACK_MS: '3000' }), 15000, 'a board that went away for good');
     assert.deepEqual([gone.code, gone.stdout], [0, '']);
   } finally {
     for (const sock of sockets) sock.destroy();
@@ -556,4 +556,99 @@ test('words left in a gone question: each once, a line each, after what the fiel
   assert.equal(intoField('half a message  \n', 'my answer'), 'half a message\nmy answer');
   assert.equal(intoField('my answer', 'my answer'), 'my answer', 'the same words were put back twice');
   assert.equal(intoField('kept', ''), 'kept');
+});
+
+// the question was left to Claude's terminal: requests live in the board's memory, kb gave up after five misses a
+// second apart, and the board that came back answered a request it never held with the same «gone» as one answered in
+// Claude's window. Now the board says «unknown» and when it started; kb hands the request in again to a board started
+// after it asked, and waits for a board that went away.
+test('a request a restarted board never held: the wait says so, a request that ended does not', async () => {
+  asksMod.resetAsks();
+  const a = (await ask()).json();
+  asksMod.resetAsks({ restarted: true });
+  const told = await wait(a.id);
+  assert.deepEqual([told.gone, told.unknown, told.started_at], [true, true, asksMod.STARTED_AT]);
+  const b = (await ask()).json();
+  await answer(b.id, { behavior: 'allow' });
+  assert.deepEqual(await wait(b.id), { decision: { behavior: 'allow' } });
+  const c = (await ask()).json();
+  const gone = nextEvent('ask.removed', (d) => d.id === c.id, 3000);
+  await gone; // no poll: the hook went away (gone clock of this file — 400 ms)
+  assert.deepEqual(await wait(c.id), { gone: true }, 'a request that ended was told «unknown» — the hook would hand it in again');
+});
+
+test('kb hands the request in again to a board restarted while it waited, and the answer given there reaches Claude', { timeout: 20000 }, async () => {
+  asksMod.resetAsks();
+  asksMod.setAskTimings({ hold: 300, early: 0 });
+  const posted = askPosts;
+  const run = hook(request({ tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } }));
+  try {
+    const a = await until(() => asksMod.pendingAsks()[0]);
+    const again = nextEvent('ask.created', (d) => d.id !== a.id, 5000);
+    asksMod.resetAsks({ restarted: true }); // the release: every request the board held is gone
+    const b = await again;
+    assert.equal(b.kind, 'question');
+    assert.deepEqual(b.input, { questions: QUESTIONS }, 'the question came back without its options');
+    assert.deepEqual(asksMod.pendingAsks().map((x) => x.id), [b.id], 'the card shows the question twice, or not at all');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal((await answer(b.id, { behavior: 'allow', answers: { 'Which colour?': 'Red', 'Which sizes?': ['M'] } })).statusCode, 200);
+    const r = await run;
+    assert.equal(askPosts - posted, 2, 'kb handed the request in more often than once a restart');
+    assert.deepEqual(JSON.parse(r.stdout).hookSpecificOutput.decision.updatedInput.answers, { 'Which colour?': 'Red', 'Which sizes?': 'M' });
+  } finally { run.child.kill(); asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 }); }
+});
+
+test('kb waits through the seconds the board is down, then hands the request in to the board that came back', { timeout: 30000 }, async () => {
+  const http = await import('node:http');
+  asksMod.resetAsks();
+  asksMod.setAskTimings({ hold: 300, early: 0 });
+  // a door in front of the board: open, it passes every request on; shut, it drops the connection — a board that is down
+  let shut = false;
+  const target = new URL(base);
+  const door = http.createServer((req, res) => {
+    if (shut) { req.socket.destroy(); return; }
+    const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode, r.headers);
+      r.pipe(res);
+    });
+    up.on('error', () => req.socket.destroy());
+    req.pipe(up);
+  });
+  const url = await new Promise((r) => door.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${door.address().port}`)));
+  const run = hook(request(), { KB_URL: url });
+  try {
+    const a = await until(() => asksMod.pendingAsks()[0]);
+    shut = true;
+    asksMod.resetAsks({ restarted: true });
+    await new Promise((r) => setTimeout(r, 6500)); // longer than the five misses kb used to allow
+    assert.equal(run.child.exitCode, null, 'kb gave up while the board was restarting');
+    const again = nextEvent('ask.created', (d) => d.id !== a.id, 8000);
+    shut = false;
+    const b = await again;
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal((await answer(b.id, { behavior: 'deny', message: 'not now' })).statusCode, 200);
+    const r = await run;
+    assert.deepEqual(JSON.parse(r.stdout), { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'not now' } } });
+  } finally {
+    run.child.kill();
+    door.closeAllConnections?.();
+    door.close();
+    asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 });
+  }
+});
+
+test('a board older than the request that does not know it (forgotten, not restarted) is not handed it again', { timeout: 20000 }, async () => {
+  asksMod.resetAsks();
+  asksMod.setAskTimings({ hold: 300, early: 0 });
+  const posted = askPosts;
+  const run = hook(request());
+  try {
+    await until(() => asksMod.pendingAsks()[0]);
+    asksMod.resetAsks(); // the same board forgot it — no restart
+    const r = await Promise.race([run, new Promise((res) => setTimeout(() => res(null), 4000))]);
+    assert.equal(askPosts - posted, 1, 'kb handed a forgotten request in to a board that was not restarted');
+    assert.ok(r, 'kb kept waiting on a request the board had forgotten');
+    assert.deepEqual([r.code, r.stdout], [0, '']);
+    assert.deepEqual(asksMod.pendingAsks(), []);
+  } finally { run.child.kill(); asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 }); }
 });

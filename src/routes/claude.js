@@ -53,7 +53,7 @@ export default async function claudeRoutes(app) {
   // (the end of the response, not of its socket: the hook's polls share one kept-alive connection)
   app.get('/api/asks/:id/wait', async (req, reply) => {
     const r = await waitAsk(String(req.params.id), { onClose: (fn) => reply.raw.once('close', fn) });
-    return r.decision ? { decision: r.decision } : r.gone ? { gone: true } : { pending: true };
+    return r.decision ? { decision: r.decision } : r.unknown ? { gone: true, unknown: true, started_at: STARTED_AT } : r.gone ? { gone: true } : { pending: true };
   });
 
   app.get('/api/asks', () => pendingAsks());

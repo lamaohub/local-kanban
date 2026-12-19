@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.45]
+
+### Fixed
+
+- A question, a permission or a plan Claude asked while the board was restarted (an update, a release) no longer falls back to Claude's own dialog: the board tells the hook it never held the request, and `kb hook permission` hands the same request in again and keeps waiting — for up to two minutes for a board that went away. A board that only forgot a request is not handed it again, and an answer given in Claude's window still ends the wait.
+
 ## [2.0.0-beta.44]
 
 ### Changed
