@@ -116,7 +116,7 @@ test('prices: input, output, cache read and the two cache writes; the fast mode;
   assert.equal(usage.costOf('claude-sonnet-4-5', 1, M), null, 'a model without a fast price has no fast price');
   assert.equal(usage.costOf('claude-opus-5-1', 0, M), null, 'a model the table does not know is not priced as a neighbour');
   assert.equal(usage.costOf('claude-new-9', 0, M), null);
-  assert.equal(usage.PRICE_TABLE.asOf, '2026-12-02');
+  assert.equal(usage.PRICE_TABLE.asOf, '2026-12-21');
 });
 
 test('an answer of a model priced by prompt length is counted under its tier; the boundary belongs to the lower one', () => {
@@ -563,7 +563,7 @@ test('the card carries the usage; a task no session worked on has none', async (
   const card = (await app.inject({ method: 'GET', url: `/api/tasks/${task.key}` })).json();
   assert.deepEqual(Object.keys(card.usage).sort(), ['answers', 'checks', 'context', 'cost', 'models', 'partial_answers', 'prices_as_of', 'tokens', 'total', 'unpriced', 'unpriced_models']);
   assert.deepEqual(card.usage.tokens, { input: 2, output: 30, cache_read: 1000, cache_write: 500 });
-  assert.equal(card.usage.prices_as_of, '2026-12-02');
+  assert.equal(card.usage.prices_as_of, '2026-12-21');
   const lone = newTask('Lone');
   assert.equal((await app.inject({ method: 'GET', url: `/api/tasks/${lone.key}` })).json().usage, null);
   assert.deepEqual((await app.inject({ method: 'GET', url: `/api/tasks/${lone.key}/usage` })).json(), { usage: null });
@@ -727,7 +727,7 @@ test('kb show and kb take print the line the card shows, right under the session
   const out = r.stdout.split('\n');
   const i = out.findIndex((l) => l.startsWith('claude sessions:'));
   assert.ok(i >= 0, r.stdout);
-  assert.equal(out[i + 1], 'claude usage: 151.5k tokens (input 2, output 1.5k, cache read 120k, cache write 30k) · ≈$0.29 at API prices of 2026-12-02 · context 15% of 1M (claude-opus-5-5) · 1 request, grew to 150k');
+  assert.equal(out[i + 1], 'claude usage: 151.5k tokens (input 2, output 1.5k, cache read 120k, cache write 30k) · ≈$0.29 at API prices of 2026-12-21 · context 15% of 1M (claude-opus-5-5) · 1 request, grew to 150k');
   assert.equal(out[i + 2], 'Not checked: no tests, code review or browser in its sessions', 'CK-1081: kb does not say how the work was checked, in the card\'s words');
   appendFileSync(file(sid), lines([reply(t0 + 5000, 'q2', U(1, 1, 0), { content: [...bash('kt', 'node --test'), ...bash('kt2', 'npm test')], stop: 'tool_use' })]));
   const checked = (await run(['show', task.key])).stdout.split('\n');
@@ -743,7 +743,7 @@ test('kb show and kb take print the line the card shows, right under the session
     .run(back, usage.localDay(Date.now()));
   const took = await run(['take', 'take-usage']);
   assert.equal(took.code, 0, took.stderr);
-  assert.ok(took.stdout.split('\n').includes('claude usage: 3k tokens (input 1k, output 2k, cache read 0, cache write 0) · ≈$0.02 at API prices of 2026-12-02 · 1 request'), took.stdout);
+  assert.ok(took.stdout.split('\n').includes('claude usage: 3k tokens (input 1k, output 2k, cache read 0, cache write 0) · ≈$0.02 at API prices of 2026-12-21 · 1 request'), took.stdout);
 });
 
 test('the card and the dashboard draw it through the shared rules, escaped, every word in the dictionary', () => {
@@ -915,6 +915,13 @@ test('Mythos 5.2 is priced in the fast mode too; the picker offers Fable 5.2, a 
   const fable = MODELS.find((m) => m.id.startsWith('claude-fable-'));
   assert.equal(fable?.id, 'claude-fable-5-2');
   assert.ok(usage.priceOf(fable.id), 'the picker offers a model with no price');
+});
+
+test('every model of the picker has a price; Opus 5.6 is priced as Opus 5.5, with no fast mode', async () => {
+  const { MODELS } = await import('../public/js/chat-models.js');
+  for (const m of MODELS) assert.ok(usage.priceOf(m.id), `${m.id}: the picker offers a model with no price`);
+  assert.deepEqual(usage.priceOf('claude-opus-5-6'), { input: 4, output: 20, read: 0.2, context: 1_000_000 });
+  assert.deepEqual(usage.priceOf('claude-sonnet-5-6-20261221'), { input: 2, output: 10, read: 0.1, context: 1_000_000 });
 });
 
 test('checks: the background pass reads anew a session counted by the version before, and replaces its checks rather than adding to them', async () => {

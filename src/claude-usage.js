@@ -17,7 +17,7 @@ const M = 1_000_000;
     tokens pays `times` the price for every token of it, output included. The money the board shows
     is what these tokens would cost on the API: with a subscription it is notional. */
 export const PRICE_TABLE = {
-  asOf: '2026-12-02',
+  asOf: '2026-12-21',
   source: 'Anthropic API pricing reference',
   models: {
     'claude-fable-5-2': { input: 8, output: 40, read: 0.2, fast: { input: 16, output: 80 }, context: M },
@@ -26,6 +26,7 @@ export const PRICE_TABLE = {
     'claude-mythos-5-1': { input: 10, output: 50, read: 0.25, context: M },
     'claude-fable-5': { input: 10, output: 50, read: 1, context: M },
     'claude-mythos-5': { input: 10, output: 50, read: 1, context: M },
+    'claude-opus-5-6': { input: 4, output: 20, read: 0.2, context: M },
     'claude-opus-5-5': { input: 4, output: 20, read: 0.2, fast: { input: 8, output: 40 }, context: M },
     'claude-opus-5': { input: 5, output: 25, read: 0.5, fast: { input: 10, output: 50 }, context: M },
     'claude-opus-4-8': { input: 5, output: 25, read: 0.5, fast: { input: 10, output: 50 }, context: M },
@@ -34,6 +35,7 @@ export const PRICE_TABLE = {
     'claude-opus-4-5': { input: 5, output: 25, read: 0.5, context: 200_000 },
     'claude-opus-4-1': { input: 15, output: 75, read: 1.5, context: 200_000 },
     'claude-opus-4-0': { input: 15, output: 75, read: 1.5, context: 200_000 },
+    'claude-sonnet-5-6': { input: 2, output: 10, read: 0.1, context: M },
     'claude-sonnet-5-5': { input: 2, output: 10, read: 0.1, context: M },
     'claude-sonnet-5': { input: 2, output: 10, read: 0.2, context: M },
     'claude-sonnet-4-6': { input: 3, output: 15, read: 0.3, context: M },

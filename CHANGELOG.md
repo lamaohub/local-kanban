@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.47]
+
+### Added
+
+- Claude Opus 5.6 and Claude Sonnet 5.6 (released 2026-12-21) in the chat's model picker and the profile's model hints, and priced in a task's usage: the same prices as 5.5, no fast mode, a 1M context window.
+
 ## [2.0.0-beta.46]
 
 ### Fixed

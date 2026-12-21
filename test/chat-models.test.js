@@ -27,3 +27,9 @@ test('every model of the list has a name, a cost mark and an id the board may ty
     assert.equal(modelLabel(m.id), m.label);
   }
 });
+
+test('the picker offers the newest Opus and Sonnet beside Opus 5.5', () => {
+  const ids = MODELS.map((m) => m.id);
+  for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5']) assert.ok(ids.includes(id), id);
+  assert.equal(modelLabel('claude-opus-5-6'), 'Opus 5.6');
+});
