@@ -88,7 +88,7 @@ test('the meanings that used to collide keep their own keys', () => {
   // a badge of a change waiting to be sent, and a save that failed without a reason of its own
   assert.notEqual(dict['not saved'], dict['did not save']);
   const settings = readFileSync(new URL('../public/js/settings.js', import.meta.url), 'utf8');
-  assert.match(settings, /\['archive', tr\('Archived'\)\]/, 'the settings section is named by the noun');
+  assert.match(settings, /\['archive', tr\('Archived'\), /, 'the settings section is named by the noun');
   assert.match(settings, /class="sm-h">\$\{tr\('Archived'\)\}/, 'the heading of the section is the noun too');
   const project = readFileSync(new URL('../public/js/project.js', import.meta.url), 'utf8');
   assert.match(project, /id="ps-archive"[^\n]*\$\{tr\('Archive'\)\}/, 'the button that archives a project is the verb');

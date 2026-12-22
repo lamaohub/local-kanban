@@ -50,7 +50,7 @@ test('every step is in the Russian dictionary, and the section is wired into Set
   const strings = Object.values(INSTALL_STEPS).flatMap((g) => [g.name, ...g.steps]);
   for (const s of strings) assert.ok(core.includes(`  '${s}': '`), `no Russian for «${s}»`);
   const settings = read('../public/js/settings.js');
-  assert.match(settings, /\['app', tr\('As an app'\)\]/, 'Settings lost the section');
+  assert.match(settings, /\['app', tr\('As an app'\), /, 'Settings lost the section');
   assert.match(settings, /sec === 'app'\) \{\n\s*renderAppSection\(body\);/, 'the section is not drawn');
   assert.match(settings, /beforeinstallprompt[\s\S]{0,80}preventDefault\(\); installPrompt = e;/, 'the offer of the browser is not kept');
   assert.match(read('../public/js/init.js'), /\nlistenForInstall\(\);/, 'the offer is not listened for at start');

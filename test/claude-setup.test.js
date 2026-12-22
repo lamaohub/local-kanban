@@ -482,7 +482,7 @@ test('every word of the section has its Russian line, and the launch settings mo
   assert.ok(!/sel-launch|sel-permission/.test(general), 'the launch settings are still in General');
   const section = settings.slice(settings.indexOf('async function renderClaudeSection'), settings.indexOf('async function loadClaude'));
   assert.ok(/id="sel-launch"/.test(section) && /id="sel-permission"/.test(section), 'the launch settings are not in the Claude Code section');
-  assert.match(settings, /\['claude', 'Claude Code'\], \['skills', tr\('Skills'\)\]/, 'the section does not stand next to Skills');
+  assert.match(settings, /\['claude', 'Claude Code', [^\n]*\],\n\s*\['skills', tr\('Skills'\), /, 'the section does not stand next to Skills');
 });
 
 // The page's part of connecting (changeClaudeHooks in public/js/settings.js) is held by none of the checks above: the
@@ -615,6 +615,7 @@ test('CK-548: one refusal is said once — no second plate under the buttons, no
     const box = {
       tr: (t) => t, esc: (t) => String(t), fmtLocalStamp: (t) => t, setupView: r.setupView, hooksButtons: r.hooksButtons,
       $: (id) => els[id], document: { querySelector: () => null }, CSS: { escape: (x) => x }, changeClaudeHooks: () => {},
+      stageData: {}, repaintScene: () => {}, scanLines: () => [],
       api: async () => { if (answer instanceof Error) throw answer; return answer; },
     };
     vm.runInNewContext(`${src.slice(a, b)}\n${src.slice(c, e)}\nthis.load = loadClaude;`, box);

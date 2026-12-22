@@ -58,6 +58,7 @@ test('the section opens on its rows: no paragraph and no legend of the marks ove
     getSetting: () => undefined, setSetting: () => {}, repaintUsage: () => {}, renderLimits: () => {}, loadClaude: async () => {},
     automations: () => ({ on: false, rules: [] }), applyAutomations: () => {},
     EDITORS: { vscode: 'VS Code' }, repaintProjectLinks: () => {}, renderProfiles: () => {},
+    leadHTML: () => '', stageData: {},
   };
   vm.runInNewContext(`${line('const CC_MARK = ')}${take('async function renderClaudeSection(')}\nthis.run = renderClaudeSection;`, page);
   await page.run(body);

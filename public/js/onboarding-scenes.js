@@ -16,6 +16,7 @@ const caption = (text, d = 0) => `<div class="onb-cap onb-a" style="--d:${d}ms">
 const TASK = 'Fix the flaky refresh test';
 const KEY = 'MA-3';
 const OTHERS = ['Label the yearly toggle', 'Write release notes', 'Move tokens to CSS variables'];
+export { a as part, caption, dot, win, KEY, OTHERS, TASK };
 
 /** Welcome, first item: ▶ sends a card to Claude, and the card walks To do → Doing → Review by itself. */
 export function sceneTake() {

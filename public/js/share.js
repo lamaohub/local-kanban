@@ -1,12 +1,13 @@
 import { $, api, esc, ic, tr } from './core.js';
 import { copyText } from './sse.js';
 import { refusalLine } from './unsaved.js';
-import { moreHTML } from './settings.js';
+import { leadHTML, moreHTML, repaintScene } from './settings.js';
 import { styledConfirm } from './sidebar.js';
 
 let shareOn = false;
 let guest = false;
 export const guestHere = () => guest;
+export const sharedNow = () => shareOn;
 const buttonTitle = () => tr(shareOn ? 'The board is open to Wi-Fi' : 'Open the board to Wi-Fi');
 export function shareButtonHTML() {
   return `<button type="button" class="btn-icon proj-share${shareOn ? ' on' : ''}" title="${esc(buttonTitle())}" aria-label="${esc(buttonTitle())}">${ic('wifi', 14)}</button>`;
@@ -43,11 +44,12 @@ function refusedHTML(list) {
 }
 const POLL_MS = 3000; // «connected now» while the section is open
 let poll = null; // one at a time: leaving the section and coming back within POLL_MS would start a second
+const panel = (rows) => `<div class="sm-panel">${rows}</div>`;
 const row = (lab, hint, side = '') => `<div class="set-row"><span class="set-lab">${lab}<small>${hint}</small></span>${side}</div>`;
-export const guestBackupsHTML = () => row(tr('You are a guest here'), tr('backups stay with the owner of the board: a backup holds its key'));
+export const guestBackupsHTML = () => panel(row(tr('You are a guest here'), tr('backups stay with the owner of the board: a backup holds its key')));
 
 export async function renderShareSection(body) {
-  body.innerHTML = `<div class="sm-h">Wi-Fi</div><div id="share-box" class="share-box">…</div>`;
+  body.innerHTML = `<div class="sm-h">Wi-Fi</div>${leadHTML('share')}<div id="share-box" class="share-box">…</div>`;
   let st;
   try { st = await api('GET', '/api/share'); } catch { if ($('share-box')) $('share-box').textContent = '—'; return; }
   drawShare(st);
@@ -71,12 +73,12 @@ function drawShare(st) {
   if (!box) return;
   applyShare(st);
   if (st.guest) {
-    box.innerHTML = row(tr('You are a guest here'), tr('this board runs on another computer; its owner opens and closes it to the network'));
+    box.innerHTML = panel(row(tr('You are a guest here'), tr('this board runs on another computer; its owner opens and closes it to the network')));
     return;
   }
   const first = st.urls?.[0];
-  let h = `<label class="set-row"><span class="set-lab">${tr('Open the board to Wi-Fi')}<small>${tr('people on the same network open it from a phone or a laptop by the QR code or the link')}</small></span>`
-    + `<input type="checkbox" class="set-toggle" id="share-on"${st.on ? ' checked' : ''}></label>`;
+  let h = `<div class="sm-panel"><label class="set-row" data-scene="share" data-name="Wi-Fi"><span class="set-lab">${tr('Open the board to Wi-Fi')}<small>${tr('people on the same network open it from a phone or a laptop by the QR code or the link')}</small></span>`
+    + `<input type="checkbox" class="set-toggle" id="share-on"${st.on ? ' checked' : ''}></label>`; // the panel is closed after the rows of an open board
   if (!st.on && st.wanted && st.error) {
     h += `<div class="kbh-note warn">${st.error === 'port-busy'
       ? esc(tr('Port %s is taken by another program — the board did not open to the network. Free it or set another one in KB_SHARE_PORT.').replace('%s', st.port))
@@ -93,12 +95,14 @@ function drawShare(st) {
       + row(tr('New key'), tr('the old QR code, link and key stop working, everyone connected is out at once'), `<button type="button" class="btn-ghost" id="share-reset">${tr('Change the key')}</button>`);
   }
   if (st.on || st.refused?.length) h += `<div id="share-refused">${refusedHTML(st.refused)}</div>`;
+  h += '</div>';
   h += `<div class="kbh-note warn">${tr('Whoever has the link, the QR code or the key can do on the board all you can: move tasks, write to Claude in the chat and the terminal — that is, run commands on this computer. Give them only to people you trust. The connection itself is not encrypted: on a network of strangers, a café or a hotel, switch the board off.')} ${tr('Settings of the computer itself stay yours: connecting Claude Code, skills, project files, updating the board.')}</div>`;
   const others = (st.urls || []).slice(1);
   h += moreHTML(`<p>${tr('The board stays on this computer: it has to be running, and switching off closes it to the network at once. After a restart of the board it is open again, with the same link.')}</p>`
     + `<p>${tr('On a Mac the system may ask whether node may accept incoming connections — allow it, or nobody gets in.')}</p>`
     + (others.length && st.on ? `<p>${tr('Other addresses of this computer')}:</p>${others.map((u) => `<code class="share-url">${esc(u.url)}</code>`).join('')}` : ''));
   box.innerHTML = h;
+  repaintScene('share');
 
   const toggle = $('share-on');
   toggle.onchange = async () => {

@@ -165,7 +165,7 @@ export function openOnboarding({ updated = state.projects.length > 0 } = {}) {
     let drawn = false;
     let howOpen = false;
     body.innerHTML = '<div class="onb-list onb-perms" id="onb-perms"></div>'
-      + `<div class="muted onb-later">${esc(typeset(tr('All of it is in Settings too: General, As an app and Claude Code.')))}</div>`;
+      + `<div class="muted onb-later">${esc(typeset(tr('All of it is in Settings too: Notifications, As an app and Claude Code.')))}</div>`;
     nav('access').onclick = () => next('access');
     const btn = (id, label, main = false) => `<button type="button" class="${main ? 'btn-primary' : 'btn-ghost'}" data-do="${id}">${esc(tr(label))}</button>`;
     const mark = { ok: ic('check', 11), no: '–', warn: '!' };

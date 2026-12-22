@@ -8,6 +8,17 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.51]
+
+### Changed
+
+- **Settings are laid out like the welcome wizard.** The sections stand in five groups with icons, each says in a line what it is about, and settings that belong together share a panel. On a wide window a small live picture at the right shows what the setting you clicked does, and follows as you change it: where the board opens, what a card looks like, how ▶ starts Claude, what Claude may do without asking. A click on a row only shows its picture; the switch itself switches. With "reduce motion" on, the pictures stand still.
+- **Notifications are a section of their own**: sounds, notifications over other programs and calls from Claude moved there from General.
+
+### Fixed
+
+- **Settings on a narrow phone**: a long choice and the longest shortcut no longer run past the edge.
+
 ## [2.0.0-beta.50]
 
 ### Changed

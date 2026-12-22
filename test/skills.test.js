@@ -107,7 +107,7 @@ async function sectionText(info) {
   const body = el();
   const box = {
     tr: (t) => (sectionWords.add(t), t), esc: (t) => String(t), api: async () => info, $: (id) => (els[id] ||= el()), folderFrom: rules.folderFrom,
-    plural: (n, a, b) => (n === 1 ? a : b), fmtLocalStamp: (t) => t, selectSkillRow: async () => {},
+    plural: (n, a, b) => (n === 1 ? a : b), fmtLocalStamp: (t) => t, selectSkillRow: async () => {}, leadHTML: () => '',
   };
   vm.runInNewContext(`let skillsInfo = null, pendingSkill = null, skillSel = null;\n${src.slice(at, src.indexOf('\n}\n', at) + 2)}\nthis.render = renderSkillsSection;`, box);
   await box.render(body);

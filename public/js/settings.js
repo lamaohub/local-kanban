@@ -8,17 +8,19 @@ import { EDITORS } from './editor-rules.js';
 import { forgetTemplates, templateList } from './at-picker.js';
 import { checkVersion, hasUnsavedInput, pendingReload } from './init.js';
 import { confirmDiscard, loadProjects, popLayer, pushLayer, renderSidebar, selectProject, setupPromptBlockHTML, styledAlert, styledConfirm, styledPrompt, wireSetupPrompt } from './sidebar.js';
-import { SHORT_MONTHS, SOUND_LIB, STATUS_LABELS, audioCtx, lastMissedAt, lastSseAt, loadLaunchOptions, missedSounds, pageLoadedAt, playNamedSound, refresh, relTime, repaintUsage, titleOr, updateSoundBadge } from './sse.js';
+import { SHORT_MONTHS, SOUND_LIB, STATUS_LABELS, audioCtx, lastMissedAt, lastSseAt, loadLaunchOptions, missedSounds, pageLoadedAt, playNamedSound, refresh, relTime, repaintUsage, titleOr, todoPromptText, updateSoundBadge } from './sse.js';
 import { changeLines, folderFrom, hooksButtons, hooksRefusal, setupView } from './claude-setup-rules.js';
 import { loadLimits, renderLimits } from './limits.js';
 import { MODELS, startModel } from './chat-models.js';
-import { EFFORT_LABELS, EFFORTS, effortOf, launchShown } from './launch-rules.js';
+import { EFFORT_LABELS, EFFORTS, effortOf, launchPick, launchShown } from './launch-rules.js';
 import { errorLine, refusalLine, refusalText } from './unsaved.js';
 import { openOnboarding } from './onboarding.js';
 import { repaintColumnViews } from './now-terms.js';
-import { CONTACT_NAME, CONTACT_URL } from './onboarding-rules.js';
+import { CONTACT_NAME, CONTACT_URL, launchChoices, scanLines } from './onboarding-rules.js';
+import { settingScene } from './settings-scenes.js';
+import { typeset } from './typeset.js';
 import { installView } from './app-install-rules.js';
-import { guestBackupsHTML, guestHere, renderShareSection } from './share.js';
+import { guestBackupsHTML, guestHere, renderShareSection, sharedNow } from './share.js';
 import { localStore } from './store.js';
 import { applyAutomations, automations } from './automations.js';
 import { PHONE_DEFAULTS, onPhone } from './phone-rules.js';
@@ -264,7 +266,40 @@ function syncThemeColor() {
   if (bg) meta.setAttribute('content', bg);
 }
 
-const SM_SECTIONS = [['general', tr('General')], ['appearance', tr('Appearance')], ['app', tr('As an app')], ['share', 'Wi-Fi'], ['cats', tr('Sections')], ['statuses', tr('Statuses')], ['claude', 'Claude Code'], ['skills', tr('Skills')], ['health', tr('Health')], ['archive', tr('Archived')], ['sync', tr('Sync')], ['errors', tr('Errors')], ['backups', tr('Backups')], ['keys', tr('Hotkeys')], ['about', tr('About')]];
+const SM_GROUPS = [
+  [tr('Board'), [
+    ['general', tr('General'), 'gear', 'The language of the board and what opens first.'],
+    ['appearance', tr('Appearance'), 'palette', 'How the board looks. A change shows at once.'],
+    ['notify', tr('Notifications'), 'bell', 'How the board calls you when Claude has finished or asks.'],
+    ['keys', tr('Hotkeys'), 'keyboard', 'What the keyboard does on the board.'],
+  ]],
+  [tr('Tasks and projects'), [
+    ['statuses', tr('Statuses'), 'status', 'The way of a task to people.'],
+    ['cats', tr('Sections'), 'layers'],
+    ['archive', tr('Archived'), 'archive'],
+  ]],
+  ['Claude', [
+    ['claude', 'Claude Code', 'bot', 'How Claude starts on tasks and what the board shows of it.'],
+    ['skills', tr('Skills'), 'doc', 'The instructions Claude reads before it starts.'],
+    ['health', tr('Health'), 'pulse', 'Whether the instructions of your projects are too heavy for Claude.'],
+  ]],
+  [tr('Devices'), [
+    ['app', tr('As an app'), 'window', 'The board in a window of its own, without the browser around it.'],
+    ['share', 'Wi-Fi', 'wifi', 'The board on a phone or another computer of your network.'],
+  ]],
+  [tr('Data and service'), [
+    ['sync', tr('Sync'), 'branch'],
+    ['backups', tr('Backups'), 'download', 'A copy of the board is made by itself once a day.'],
+    ['errors', tr('Errors'), 'warn', 'What went wrong on the board and what has mended itself.'],
+    ['about', tr('About'), 'info', 'The version, updates and help.'],
+  ]],
+];
+const SM_SECTIONS = SM_GROUPS.flatMap(([, list]) => list);
+/** The line under a section's heading: what the section is about. */
+export function leadHTML(sec) {
+  const lead = SM_SECTIONS.find(([id]) => id === sec)?.[3];
+  return lead ? `<p class="sm-lead">${esc(typeset(tr(lead)))}</p>` : '';
+}
 const leaveUnsavedEdits = async () => !(skillDirty() || templatesDirty()) || confirmDiscard();
 let settingsAsking = false;
 async function requestCloseSettings() {
@@ -317,12 +352,13 @@ export function openSettingsModal(section) {
   overlay.innerHTML = `<div class="settings-modal">
     <div class="sm-nav">
       <div class="sm-nav-head">${tr('Settings')}</div>
-      ${SM_SECTIONS.map(([id, lab]) => `<div class="sm-nav-item${id === open ? ' active' : ''}" data-sec="${id}" tabindex="0" role="button">${lab}</div>`).join('')}
+      ${SM_GROUPS.map(([name, list]) => `<div class="sm-nav-group">${name}</div>${list.map(([id, lab, icon]) => `<div class="sm-nav-item${id === open ? ' active' : ''}" data-sec="${id}" tabindex="0" role="button">${ic(icon, 15)}<span>${lab}</span></div>`).join('')}`).join('')}
     </div>
     <div class="sm-main">
       <button class="sm-close btn-icon" title="${tr('Close')}">✕</button>
       <div class="sm-body" id="sm-body"></div>
     </div>
+    <div class="sm-stage" id="sm-stage" aria-hidden="true"></div>
   </div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('.sm-close').onclick = requestCloseSettings;
@@ -337,9 +373,89 @@ export function openSettingsModal(section) {
   });
   document.addEventListener('keydown', settingsModalKey);
   document.addEventListener('focusin', keepSettingsFocus);
+  wireStage($('sm-body'));
   renderSection(open);
   overlay.querySelector('.sm-nav-item.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   overlay.querySelector('.sm-nav-item.active')?.focus({ preventScroll: true });
+}
+const STAGE_FIRST = { general: 'lang', appearance: 'theme', notify: 'sound', statuses: 'gate', claude: 'usage', health: 'health', app: 'app', share: 'share', sync: 'sync', backups: 'backups' };
+// rows that share a picture: each draws it from its own value
+const SCENE_OF = { sound: 'soundReview', mindEffort: 'mind', mindCheck: 'mind' };
+let stage = { id: '', html: '' };
+const checkedOf = (id) => Boolean($(id)?.checked);
+const labelOf = (id) => $(id)?.querySelector('.kbsel-val')?.textContent || '';
+/** What the picture of `id` is drawn from: the setting as it is now. */
+function sceneValues(id) {
+  if (id === 'lang') return { label: labelOf('sel-lang') };
+  if (id === 'theme') return { value: getSetting('theme'), themes: THEMES };
+  if (id === 'startScreen' || id === 'dashRange' || id === 'permission') return { value: getSetting(id) };
+  if (id === 'glyphs' || id === 'linkLines') return { on: getSetting(id) !== false };
+  if (id === 'keepDrawer' || id === 'compactCards') return { on: Boolean(getSetting(id)) };
+  if (id === 'sound') return { on: Boolean(getSetting('sound')), label: tr(SOUND_LIB[getSetting('soundReview')]?.name || '') };
+  if (id === 'soundReview' || id === 'soundDone') return { on: Boolean(getSetting('sound')), label: tr(SOUND_LIB[getSetting(id)]?.name || '') };
+  // the switch itself: the setting is written only once the browser has allowed it
+  if (id === 'notify') return { on: Boolean($('sm-body')?.querySelector('[data-set="notifyReview"]')?.checked) };
+  if (id === 'call') return { on: Boolean(getSetting('voiceCall')) };
+  if (id === 'gate') return { on: checkedOf('flow-gate') };
+  if (id === 'automations') return { on: checkedOf('set-automations') };
+  if (id === 'usage') return { on: getSetting('showUsage') !== false };
+  if (id === 'limits') return { on: getSetting('showLimits') !== false };
+  if (id === 'health') return { on: getSetting('showHealth') === true };
+  if (id === 'share') return { on: sharedNow() };
+  if (id === 'chatView') return { view: getSetting('chatView') === 'chat' ? 'chat' : 'terminal' };
+  if (id === 'editor') return { on: Boolean(EDITORS[getSetting('editor')]), label: EDITORS[getSetting('editor')] || '' };
+  if (id === 'launch') {
+    const way = launchPick(pickedSetting('launch'), stageData.avail || {});
+    const c = launchChoices(stageData.avail || {}).find((x) => x.value === way);
+    return { way, prompt: todoPromptText([{ key: 'MA-3' }], 'my-app'), note: c?.off || c?.note, view: getSetting('chatView') === 'chat' ? 'chat' : 'terminal' };
+  }
+  if (id === 'mind' || id === 'mindEffort' || id === 'mindCheck') {
+    const effort = (id === 'mindCheck' && effortOf(getSetting('effortCheck'))) || effortOf(getSetting('effort'));
+    return { check: id === 'mindCheck', model: labelOf('sel-model'), effort: effort ? tr(EFFORT_LABELS[effort]) : tr('As in the settings of Claude Code'), level: EFFORTS.indexOf(effort), levels: EFFORTS.length };
+  }
+  if (id === 'scan') return { lines: stageData.lines || null };
+  if (id === 'sync') return { repo: stageData.repo };
+  return {};
+}
+let stageData = {}; // what a section learnt from the server for its pictures: the ways of ▶, the check of Claude Code, the repository
+/** Draw the picture of `id`; the same one is not drawn again, so a second look at a row does not start it over.
+    `changed` — it was switched just now: the part that came or went is named. */
+function showScene(id, changed = false) {
+  const box = $('sm-stage');
+  if (!box) return;
+  const html = settingScene(SCENE_OF[id] || id, sceneValues(id));
+  const row = $('sm-body')?.querySelector(`[data-scene="${id}"]`);
+  // a section that waits for the server has no row yet: the picture is named by the section
+  const name = row?.dataset.name || row?.querySelector('.set-lab')?.firstChild?.textContent || SM_SECTIONS.find(([s]) => s === $('sm-body')?.dataset.sec)?.[1] || '';
+  row?.classList.add('on');
+  if (!changed && id === stage.id && html === stage.html) return;
+  stage = { id, html };
+  $('sm-body')?.querySelectorAll('[data-scene].on').forEach((r) => { if (r !== row) r.classList.remove('on'); });
+  box.innerHTML = `<div class="onb-eyebrow">${esc(name)}</div><div class="onb-scene">${changed ? settingScene(SCENE_OF[id] || id, { ...sceneValues(id), changed: true }) : html}</div>`;
+}
+/** The setting on show was changed not by a click on its row (an answer of the server, a list): its picture follows. */
+export function repaintScene(...ids) { if (stage.id && (!ids.length || ids.includes(stage.id))) showScene(stage.id); }
+function wireStage(body) {
+  const look = (e) => {
+    const id = e.target.closest?.('[data-scene]')?.dataset.scene;
+    const changed = e.type === 'change' || (e.type === 'click' && Boolean(e.target.closest('.kbsel-opt, .theme-card')));
+    if (id) setTimeout(() => { if (body.isConnected && body.querySelector(`[data-scene="${id}"]`)) showScene(id, changed); }); // after the control has written its value
+  };
+  // its <label>, and looking through the pictures flipped every setting on the way. Where there is no picture (a narrow
+  // window, a phone) the whole row stays the switch: a tap there has nothing else to do
+  body.addEventListener('click', (e) => {
+    if (e.target.closest?.('label.set-row') && !e.target.closest('input') && $('sm-stage')?.getClientRects().length) e.preventDefault();
+  });
+  // capture: a list of the board keeps its clicks to itself
+  for (const t of ['click', 'change', 'focusin']) body.addEventListener(t, look, true);
+}
+/** A section is drawn: its first picture, or no stage at all where the section has none. */
+function openStage(sec) {
+  const id = STAGE_FIRST[sec];
+  stage = { id: '', html: '' };
+  $('settings-overlay')?.querySelector('.settings-modal')?.classList.toggle('no-stage', !id);
+  if ($('sm-stage')) $('sm-stage').innerHTML = '';
+  if (id) showScene(id);
 }
 export function moreHTML(inner) {
   return `<details class="sm-more"><summary>${tr('More')}</summary><div class="sm-more-body">${inner}</div></details>`;
@@ -395,13 +511,13 @@ export function renderAppSection(body) {
   const v = appInstallView();
   const side = v.installed ? `<span class="about-fresh">${tr('open as an app ✓')}</span>`
     : v.prompt ? `<button class="btn-primary" id="app-install">${tr('Install')}</button>` : '';
-  body.innerHTML = `<div class="sm-h">${tr('As an app')}</div>`
+  body.innerHTML = `<div class="sm-h">${tr('As an app')}</div>${leadHTML('app')}<div class="sm-panel" data-scene="app" data-name="${tr('As an app')}">`
     + `<div class="set-row"><span class="set-lab">${tr('A window of its own')}<small>${v.installed
       ? tr('the board is open as an app right now — its icon is in the Dock, the taskbar or on the home screen')
       : tr('the board opens in a window without tabs and an address bar, with its own icon in the Dock, the taskbar or on the home screen')}</small></span>${side}</div>`
     + (!v.installed && v.here ? `<div class="set-col"><span class="set-lab">${tr('In this browser')}<small>${tr(v.here.name)}</small></span>${appStepsHTML(v.here)}</div>` : '')
     + (v.insecure ? `<div class="kbh-note warn">${tr('Chrome and Edge make an app only of a page opened at 127.0.0.1 or localhost, or over https — this one is not, so the menu item stays grey. Open the board at 127.0.0.1 on the computer it runs on.')}</div>` : '')
-    + `<div class="set-row"><span class="set-lab">${tr('The board stays the same')}<small>${tr('the app is only a window: the tasks live in the board on this computer, it has to be running as now, and closing the app stops nothing')}</small></span></div>`
+    + `<div class="set-row"><span class="set-lab">${tr('The board stays the same')}<small>${tr('the app is only a window: the tasks live in the board on this computer, it has to be running as now, and closing the app stops nothing')}</small></span></div></div>`
     + `<details class="sm-more about-more"><summary><span class="set-lab">${tr('Other browsers')}<small>${tr('for a phone and the other browsers')}</small></span></summary>`
     + `<div class="app-other">${v.others.map((g) => `<div class="app-other-h">${tr(g.name)}</div>${appStepsHTML(g)}`).join('')}</div></details>`;
   const btn = body.querySelector('#app-install');
@@ -416,24 +532,55 @@ async function renderSection(sec) {
   const body = $('sm-body');
   if (!body) return;
   stopRemap?.();
+  // the section draws itself up to its first wait, then its picture comes; a section drawn again keeps the picture it had
+  const was = body.dataset.sec === sec ? stage.id : '';
+  body.dataset.sec = sec;
+  queueMicrotask(() => { if (body.dataset.sec !== sec || !body.isConnected) return; if (was) { stage.html = ''; showScene(was); } else openStage(sec); });
   if (sec === 'general') {
+    body.innerHTML = `<div class="sm-h">${tr('General')}</div>${leadHTML(sec)}`
+      + '<div class="sm-panel">'
+      + `<div class="set-row" data-scene="lang"><span class="set-lab">${tr('Interface language')}<small>${tr('applies after page reload')}</small></span><div class="kbsel set-sel" id="sel-lang"></div></div>`
+      + `<div class="set-row" data-scene="startScreen"><span class="set-lab">${tr('Start screen')}<small>${tr('what to open on launch')}</small></span><div class="kbsel set-sel" id="sel-startScreen"></div></div>`
+      + `<div class="set-row" data-scene="dashRange"><span class="set-lab">${tr('Default dashboard range')}</span><div class="kbsel set-sel" id="sel-dashRange"></div></div>`
+      + `<label class="set-row" data-scene="keepDrawer"><span class="set-lab">${tr('Task sidebar always open')}<small>${tr('keep the right panel visible even with no task selected')}</small></span><input type="checkbox" class="set-toggle" data-set="keepDrawer"></label>`
+      + '</div>'
+      + `<div class="sk-group-h">${tr('Templates of a description')}</div><div class="sm-panel sm-panel-pad" data-scene="templates" data-name="${tr('Templates of a description')}"><div id="tpl-box" class="tpl-box"></div></div>`;
+    renderTemplates($('tpl-box'));
+    body.querySelector('[data-set="keepDrawer"]').checked = !!getSetting('keepDrawer');
+    body.querySelector('[data-set="keepDrawer"]').onchange = (e) => { setSetting('keepDrawer', e.target.checked); applyKeepDrawer(); };
+    buildSelect($('sel-startScreen'), { value: getSetting('startScreen'), options: [{ value: 'dashboard', label: tr('Dashboard') }, { value: 'chaos', label: tr('New task') }, { value: 'last', label: tr('Last opened') }], onChange: (v) => setSetting('startScreen', v) });
+    buildSelect($('sel-dashRange'), { value: getSetting('dashRange'), options: RANGE_BTN.map(([v, lab]) => ({ value: v, label: tr(lab) })), onChange: (v) => { setSetting('dashRange', v); state.dashRange = v; } });
+    // message) — every other reload of the board waits for it, the language asks first
+    const langSelect = () => buildSelect($('sel-lang'), { value: LANG, options: [{ value: 'ru', label: tr('Russian') }, { value: 'en', label: 'English' }], onChange: async (v) => {
+      if (v === LANG) return;
+      if (hasUnsavedInput() && !(await styledConfirm(tr('Changing the language reloads the page, and what is typed and not saved yet will be lost. Change the language?'), { okLabel: tr('Change the language'), danger: true }))) {
+        if ($('sel-lang')) langSelect(); // the list shows the language the page still has
+        return;
+      }
+      setSetting('lang', v); smoothReload(syncLangToServer(v));
+    } });
+    langSelect();
+  } else if (sec === 'notify') {
     const soundList = Object.entries(SOUND_LIB).map(([id, s]) => ({ value: id, label: tr(s.name) }));
-    body.innerHTML = `<div class="sm-h">${tr('General')}</div>`
-      + `<div class="set-row"><span class="set-lab">${tr('Interface language')}<small>${tr('applies after page reload')}</small></span><div class="kbsel set-sel" id="sel-lang"></div></div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Sound notifications')}<small>${tr('sound on Review and Done')}</small></span><input type="checkbox" class="set-toggle" data-set="sound"></label>`
-      + `<label class="set-row"><span class="set-lab">${tr('System notifications')}<small>${tr('when a task reaches Review, Claude waits for you or asks a question')}</small></span><input type="checkbox" class="set-toggle" data-set="notifyReview"></label>`
+    body.innerHTML = `<div class="sm-h">${tr('Notifications')}</div>${leadHTML(sec)}`
+      + `<div class="sk-group-h">${tr('Sounds')}</div>`
+      + '<div class="sm-panel">'
+      + `<label class="set-row" data-scene="sound"><span class="set-lab">${tr('Sound notifications')}<small>${tr('sound on Review and Done')}</small></span><input type="checkbox" class="set-toggle" data-set="sound"></label>`
+      + `<div class="set-row" data-scene="soundReview"><span class="set-lab">${tr('Sound for Review')}</span><span class="sound-pick"><div class="kbsel set-sel" id="sel-soundReview"></div><button class="btn-ghost snd-test" data-test="soundReview" title="▶">▶</button></span></div>`
+      + `<div class="set-row" data-scene="soundDone"><span class="set-lab">${tr('Sound for Done')}</span><span class="sound-pick"><div class="kbsel set-sel" id="sel-soundDone"></div><button class="btn-ghost snd-test" data-test="soundDone" title="▶">▶</button></span></div>`
+      + `<div class="sm-panel-more">${moreHTML(`<p>${tr('Sound diagnostics')}: <span class="muted" id="snd-diag">…</span></p>`)}</div>`
+      + '</div>'
+      + `<div class="sk-group-h">${tr('Over other programs')}</div>`
+      + '<div class="sm-panel">'
+      + `<label class="set-row" data-scene="notify"><span class="set-lab">${tr('System notifications')}<small>${tr('when a task reaches Review, Claude waits for you or asks a question')}</small></span><input type="checkbox" class="set-toggle" data-set="notifyReview"></label>`
       + `<div class="set-row"><span class="set-lab">${tr('Check notifications')}<small id="notif-state"></small></span><button class="btn-ghost" id="notif-test">${tr('Send a test')}</button></div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Calls from Claude (trial)')}<small>${tr('a call over the board when a task is done or Claude asks — talk to it by voice; speech is heard and said on this Mac only')}</small></span><input type="checkbox" class="set-toggle" data-set="voiceCall"></label>`
+      + '</div>'
+      + `<div class="sk-group-h">${tr('Calls')}</div>`
+      + '<div class="sm-panel">'
+      + `<label class="set-row" data-scene="call"><span class="set-lab">${tr('Calls from Claude (trial)')}<small>${tr('a call over the board when a task is done or Claude asks — talk to it by voice; speech is heard and said on this Mac only')}</small></span><input type="checkbox" class="set-toggle" data-set="voiceCall"></label>`
       + `<div class="set-row"><span class="set-lab">${tr('Check the call')}<small id="call-state">…</small></span><span class="call-set-btns"><button class="btn-ghost hidden" id="call-install">${tr('Download speech recognition')}</button><button class="btn-ghost" id="call-test">${tr('Test call')}</button></span></div>`
       + (LANG === 'ru' ? `<div class="set-row"><span class="set-lab">${tr('Voice of the call')}<small id="voice-state">…</small></span><span class="sound-pick"><div class="kbsel set-sel" id="sel-callVoice"></div><button class="btn-ghost snd-test" id="voice-test" title="▶">▶</button></span></div>` : '')
-      + `<div class="set-row"><span class="set-lab">${tr('Sound for Review')}</span><span class="sound-pick"><div class="kbsel set-sel" id="sel-soundReview"></div><button class="btn-ghost snd-test" data-test="soundReview" title="▶">▶</button></span></div>`
-      + `<div class="set-row"><span class="set-lab">${tr('Sound for Done')}</span><span class="sound-pick"><div class="kbsel set-sel" id="sel-soundDone"></div><button class="btn-ghost snd-test" data-test="soundDone" title="▶">▶</button></span></div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Task sidebar always open')}<small>${tr('keep the right panel visible even with no task selected')}</small></span><input type="checkbox" class="set-toggle" data-set="keepDrawer"></label>`
-      + `<div class="set-row"><span class="set-lab">${tr('Start screen')}<small>${tr('what to open on launch')}</small></span><div class="kbsel set-sel" id="sel-startScreen"></div></div>`
-      + `<div class="set-row"><span class="set-lab">${tr('Default dashboard range')}</span><div class="kbsel set-sel" id="sel-dashRange"></div></div>`
-      + `<div class="set-row"><span class="set-lab">${tr('Sound diagnostics')}<small id="snd-diag">…</small></span></div>`
-      + `<div class="sk-group-h">${tr('Templates of a description')}</div><div id="tpl-box" class="tpl-box"></div>`;
-    renderTemplates($('tpl-box'));
+      + '</div>';
     const fmtT = (d) => d ? d.toLocaleTimeString(LANG === 'en' ? 'en-GB' : 'ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
     const renderSndDiag = () => {
       const el = document.getElementById('snd-diag');
@@ -453,7 +600,7 @@ async function renderSection(sec) {
     notifyEl.onchange = async (e) => {
       if (e.target.checked && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
         const perm = await Notification.requestPermission();
-        if (perm !== 'granted') { e.target.checked = false; setSetting('notifyReview', false); if ($('notif-state')) $('notif-state').textContent = notifyTestState(perm, false); return; }
+        if (perm !== 'granted') { e.target.checked = false; setSetting('notifyReview', false); if ($('notif-state')) $('notif-state').textContent = notifyTestState(perm, false); repaintScene('notify'); return; }
       }
       setSetting('notifyReview', e.target.checked);
       if ($('notif-state')) $('notif-state').textContent = notifyTestState(notifyPerm(), e.target.checked); // the section may be gone after the prompt
@@ -461,33 +608,24 @@ async function renderSection(sec) {
     $('notif-state').textContent = notifyTestState(notifyPerm(), !!getSetting('notifyReview'));
     $('notif-test').onclick = () => sendTestNotification($('notif-state'));
     wireCallSettings(body);
-    body.querySelector('[data-set="keepDrawer"]').checked = !!getSetting('keepDrawer');
-    body.querySelector('[data-set="keepDrawer"]').onchange = (e) => { setSetting('keepDrawer', e.target.checked); applyKeepDrawer(); };
     buildSelect($('sel-soundReview'), { value: getSetting('soundReview'), options: soundList, onChange: (v) => { setSetting('soundReview', v); playNamedSound(v); } });
     buildSelect($('sel-soundDone'), { value: getSetting('soundDone'), options: soundList, onChange: (v) => { setSetting('soundDone', v); playNamedSound(v); } });
-    buildSelect($('sel-startScreen'), { value: getSetting('startScreen'), options: [{ value: 'dashboard', label: tr('Dashboard') }, { value: 'chaos', label: tr('New task') }, { value: 'last', label: tr('Last opened') }], onChange: (v) => setSetting('startScreen', v) });
-    buildSelect($('sel-dashRange'), { value: getSetting('dashRange'), options: RANGE_BTN.map(([v, lab]) => ({ value: v, label: tr(lab) })), onChange: (v) => { setSetting('dashRange', v); state.dashRange = v; } });
-    // message) — every other reload of the board waits for it, the language asks first
-    const langSelect = () => buildSelect($('sel-lang'), { value: LANG, options: [{ value: 'ru', label: tr('Russian') }, { value: 'en', label: 'English' }], onChange: async (v) => {
-      if (v === LANG) return;
-      if (hasUnsavedInput() && !(await styledConfirm(tr('Changing the language reloads the page, and what is typed and not saved yet will be lost. Change the language?'), { okLabel: tr('Change the language'), danger: true }))) {
-        if ($('sel-lang')) langSelect(); // the list shows the language the page still has
-        return;
-      }
-      setSetting('lang', v); smoothReload(syncLangToServer(v));
-    } });
-    langSelect();
     body.querySelectorAll('.snd-test').forEach((b) => { b.onclick = () => playNamedSound(getSetting(b.dataset.test)); });
   } else if (sec === 'appearance') {
     const cur = getSetting('theme');
-    body.innerHTML = `<div class="sm-h">${tr('Appearance')}</div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Symbols in the background')}<small>${tr('clouds and waves of symbols drift by from right to left; a click on empty space sends a sonar pulse through them')}</small></span><input type="checkbox" class="set-toggle" data-set="glyphs"></label>`
-      + `<div class="set-col"><span class="set-lab">${tr('Theme')}<small>${tr('light, dark or as the system')}</small></span>`
+    body.innerHTML = `<div class="sm-h">${tr('Appearance')}</div>${leadHTML(sec)}`
+      + '<div class="sm-panel">'
+      + `<div class="set-col" data-scene="theme"><span class="set-lab">${tr('Theme')}<small>${tr('light, dark or as the system')}</small></span>`
       + `<div class="theme-grid">${THEMES.map((t) => `<button class="theme-card${t.v === cur ? ' active' : ''}" data-theme="${t.v}">`
           + `<span class="theme-sw">${t.sw.map((c) => `<span style="background:${c}"></span>`).join('')}</span>`
           + `<span class="theme-card-lab">${tr(t.label)}</span></button>`).join('')}</div></div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Compact cards')}<small>${tr('hide the description preview — more cards fit on screen')}</small></span><input type="checkbox" class="set-toggle" data-set="compactCards"></label>`
-      + `<label class="set-row"><span class="set-lab">${tr('Link lines')}<small>${tr('draw lines between linked cards; when off, links show as a chain badge')}</small></span><input type="checkbox" class="set-toggle" data-set="linkLines"></label>`;
+      + '</div>'
+      + `<div class="sk-group-h">${tr('Board')}</div>`
+      + '<div class="sm-panel">'
+      + `<label class="set-row" data-scene="compactCards"><span class="set-lab">${tr('Compact cards')}<small>${tr('hide the description preview — more cards fit on screen')}</small></span><input type="checkbox" class="set-toggle" data-set="compactCards"></label>`
+      + `<label class="set-row" data-scene="linkLines"><span class="set-lab">${tr('Link lines')}<small>${tr('draw lines between linked cards; when off, links show as a chain badge')}</small></span><input type="checkbox" class="set-toggle" data-set="linkLines"></label>`
+      + `<label class="set-row" data-scene="glyphs"><span class="set-lab">${tr('Symbols in the background')}<small>${tr('clouds and waves of symbols drift by from right to left; a click on empty space sends a sonar pulse through them')}</small></span><input type="checkbox" class="set-toggle" data-set="glyphs"></label>`
+      + '</div>';
     body.querySelectorAll('.theme-card').forEach((b) => {
       b.onclick = () => { setSetting('theme', b.dataset.theme); applyTheme(); body.querySelectorAll('.theme-card').forEach((x) => x.classList.toggle('active', x === b)); };
     });
@@ -500,9 +638,10 @@ async function renderSection(sec) {
   } else if (sec === 'app') {
     renderAppSection(body);
   } else if (sec === 'health') {
-    body.innerHTML = `<div class="sm-h">${tr('Health')}</div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Show Health in the sidebar')}<small>${tr('a section that measures the instructions Claude Code reads in each project — the CLAUDE.md of each against the norms')}</small></span><input type="checkbox" class="set-toggle" data-set="showHealth"></label>`
-      + `<div class="set-row"><span class="set-lab">${tr('Open Health')}<small>${tr('the size of every CLAUDE.md, what loads at the start of a session, and the norms')}</small></span><button type="button" class="btn-ghost" id="health-open">${tr('Open')}</button></div>`;
+    body.innerHTML = `<div class="sm-h">${tr('Health')}</div>${leadHTML(sec)}`
+      + '<div class="sm-panel">'
+      + `<label class="set-row" data-scene="health"><span class="set-lab">${tr('Show Health in the sidebar')}<small>${tr('a section that measures the instructions Claude Code reads in each project — the CLAUDE.md of each against the norms')}</small></span><input type="checkbox" class="set-toggle" data-set="showHealth"></label>`
+      + `<div class="set-row"><span class="set-lab">${tr('Open Health')}<small>${tr('the size of every CLAUDE.md, what loads at the start of a session, and the norms')}</small></span><button type="button" class="btn-ghost" id="health-open">${tr('Open')}</button></div></div>`;
     const box = body.querySelector('[data-set="showHealth"]');
     box.checked = getSetting('showHealth') === true;
     box.onchange = (e) => { setSetting('showHealth', e.target.checked); renderSidebar(); };
@@ -511,8 +650,8 @@ async function renderSection(sec) {
     renderShareSection(body);
   } else if (sec === 'archive') {
     body.innerHTML = `<div class="sm-h">${tr('Archived')}</div>`
-      + `<div class="kbh-note muted">${tr('Archived boards are hidden from the sidebar and left out of every dashboard number. Their tasks are kept.')}</div>`
-      + '<div id="arch-list" class="bk-list">…</div>';
+      + `<div class="sm-lead">${tr('Archived boards are hidden from the sidebar and left out of every dashboard number. Their tasks are kept.')}</div>`
+      + '<div class="sm-panel sm-panel-pad"><div id="arch-list" class="bk-list">…</div></div>';
     const load = async () => {
       let list;
       try { list = await api('GET', '/api/projects/archived'); } catch { list = null; }
@@ -534,13 +673,14 @@ async function renderSection(sec) {
     };
     load();
   } else if (sec === 'statuses') {
-    body.innerHTML = `<div class="sm-h">${tr('Statuses')}</div>`
-      + `<label class="set-row"><span class="set-lab">${tr('Wait for the word before shipping')}<small>${tr('a finished task stops in Ready to ship until you say to ship it; Ready to ship means it is not on main yet, Review that people have it')}</small></span><input type="checkbox" class="set-toggle" id="flow-gate"></label>`
+    body.innerHTML = `<div class="sm-h">${tr('Statuses')}</div>${leadHTML(sec)}`
+      + `<div class="sm-panel"><label class="set-row" data-scene="gate"><span class="set-lab">${tr('Wait for the word before shipping')}<small>${tr('a finished task stops in Ready to ship until you say to ship it; Ready to ship means it is not on main yet, Review that people have it')}</small></span><input type="checkbox" class="set-toggle" id="flow-gate"></label></div>`
       + `<div class="kbh-note muted">${tr('A project can say otherwise in its settings.')}</div><div class="kbh-note" id="flow-note"></div>`;
     const box = $('flow-gate');
     const say = (v) => {
       box.checked = v.ready_gate;
       $('flow-note').textContent = flowNote(v, tr);
+      repaintScene('gate');
     };
     box.disabled = true;
     try { say(await api('GET', '/api/flow', undefined, { quiet: true })); box.disabled = false; } catch { /* the row stays off and says nothing it does not know */ }
@@ -548,13 +688,13 @@ async function renderSection(sec) {
       const on = box.checked;
       box.disabled = true;
       try { say(await api('PUT', '/api/flow', { ready_gate: on })); await refresh(); }
-      catch (e) { box.checked = !on; $('flow-note').textContent = refusalLine('did not save', e, tr); }
+      catch (e) { box.checked = !on; repaintScene('gate'); $('flow-note').textContent = refusalLine('did not save', e, tr); }
       box.disabled = false;
     };
   } else if (sec === 'cats') {
     body.innerHTML = `<div class="sm-h">${tr('Sections')}<button class="btn-ghost" id="cat-add">${tr('＋ New section')}</button></div>`
-      + `<div class="kbh-note muted">${tr('Sections group boards in the sidebar. A new name applies to every board in the section.')}</div>`
-      + '<div id="cat-list" class="cat-list">…</div>';
+      + `<div class="sm-lead">${tr('Sections group boards in the sidebar. A new name applies to every board in the section.')}</div>`
+      + '<div class="sm-panel sm-panel-pad"><div id="cat-list" class="cat-list">…</div></div>';
     const byCat = new Map();
     for (const p of state.projects) {
       const c = p.category || 'Other';
@@ -633,15 +773,17 @@ async function renderSection(sec) {
       + `<p class="muted">${tr('Without that scope an issue is still created, but the card never lands on the Projects board.')}</p>`
       + `<p class="muted"><a href="https://github.com/lamaohub/local-kanban#github-sync-optional" target="_blank" rel="noopener noreferrer">${tr('The same in the README, in more detail')}</a></p>`)
       + `</div>`
-      + `<div class="set-col"><span class="set-lab">${tr('Owner and issues repository')}<small id="sync-cfg-hint">${tr('empty — sync is off, the board runs locally')}</small></span>`
+      + `<div class="sm-panel" data-scene="sync" data-name="${tr('GitHub sync')}"><div class="set-col"><span class="set-lab">${tr('Owner and issues repository')}<small id="sync-cfg-hint">${tr('empty — sync is off, the board runs locally')}</small></span>`
       + `<div class="sync-cfg-row"><input type="text" id="sync-owner" placeholder="${tr('owner (GitHub user)')}"><input type="text" id="sync-repo" placeholder="${tr('owner/repo for issues')}"><button class="btn-ghost" id="sync-cfg-save">${tr('Save')}</button></div></div>`
       + `<div class="set-row"><span class="set-lab" id="set-sync">…<small id="set-sync-last"></small></span><button class="btn-ghost" id="set-sync-retry">${tr('Retry failed')}</button></div>`
       + `<label class="set-row"><span class="set-lab">${tr('Pause sync')}<small>${tr('keep changes local and catch up with GitHub later')}</small></span><input type="checkbox" class="set-toggle" id="sync-pause"></label>`
-      + `<div class="set-col hidden" id="sync-errors-wrap"><span class="set-lab">${tr('Recent errors')}</span><div id="sync-errors" class="bk-list"></div></div>`;
+      + `<div class="set-col hidden" id="sync-errors-wrap"><span class="set-lab">${tr('Recent errors')}</span><div id="sync-errors" class="bk-list"></div></div></div>`;
     const OP_LABEL = { create_issue: tr('create issue'), set_status: tr('status'), set_priority: tr('priority'), set_labels: tr('labels'), set_blocked: tr('blocked flag'), add_comment: tr('comment'), update_issue: tr('edit issue'), close_issue: tr('close issue'), reopen_issue: tr('reopen issue'), delete_issue: tr('delete issue') };
     let s;
     try { s = await api('GET', '/api/sync'); } catch { s = null; }
     if (!$('set-sync')) return;
+    stageData.repo = s?.repo || null;
+    repaintScene('sync');
     try {
       if (!s) throw new Error('no answer');
       $('sync-owner').value = s.owner || '';
@@ -672,8 +814,8 @@ async function renderSection(sec) {
       if ($('set-sync')) renderSection('sync');
     };
   } else if (sec === 'errors') {
-    body.innerHTML = `<div class="sm-h" title="${esc(tr('Everything lands here: a server failure, a failed sync op, an error in the browser. Empty means the board runs clean.'))}">${tr('Errors')}<span class="muted err-count" id="err-count"></span><button class="btn-ghost" id="err-clear">${tr('Clear the log')}</button></div>`
-      + '<div id="err-list" class="bk-list">…</div>';
+    body.innerHTML = `<div class="sm-h" title="${esc(tr('Everything lands here: a server failure, a failed sync op, an error in the browser. Empty means the board runs clean.'))}">${tr('Errors')}<span class="muted err-count" id="err-count"></span><button class="btn-ghost" id="err-clear">${tr('Clear the log')}</button></div>${leadHTML(sec)}`
+      + '<div class="sm-panel sm-panel-pad"><div id="err-list" class="bk-list">…</div></div>';
     const SRC = { server: tr('server'), sync: tr('sync'), client: tr('browser') };
     const load = async () => {
       let list;
@@ -708,14 +850,14 @@ async function renderSection(sec) {
   } else if (sec === 'backups') {
     body.innerHTML = `<div class="sm-h">${tr('Database backups')}`
       + `<button class="btn-ghost" id="bk-up" title="${esc(tr('The uploaded file opens as a separate board on a neighbouring port — this board and its tasks stay untouched.'))}">${tr('Upload')}</button>`
-      + `<button class="btn-ghost" id="bk-now">${tr('Back up now')}</button></div>`
+      + `<button class="btn-ghost" id="bk-now">${tr('Back up now')}</button></div>${leadHTML(sec)}`
       + `<input type="file" id="bk-file" accept=".db,application/octet-stream" class="hidden">`
       + `<div id="bk-restore" class="bk-restore hidden"></div>`
-      + `<div id="bk-list" class="bk-list">…</div>`
-      + '<div id="bk-more"></div>'
+      + `<div class="sm-panel sm-panel-pad" data-scene="backups" data-name="${tr('Backups')}"><div id="bk-list" class="bk-list">…</div>`
+      + '<div id="bk-more"></div></div>'
       + `<div class="sk-group-h">${tr('Moving from vibe-kanban?')}</div>`
-      + `<div class="set-row"><span class="set-lab">${tr('The archive of its «Export data»')}<small>${tr('projects, tasks, parents as links and pictures come over; what came over once is skipped the next time')}</small></span>`
-      + `<button class="btn-ghost" id="imp-up">${tr('Bring it over')}</button></div>`
+      + `<div class="sm-panel"><div class="set-row"><span class="set-lab">${tr('The archive of its «Export data»')}<small>${tr('projects, tasks, parents as links and pictures come over; what came over once is skipped the next time')}</small></span>`
+      + `<button class="btn-ghost" id="imp-up">${tr('Bring it over')}</button></div></div>`
       + `<input type="file" id="imp-file" accept=".zip,application/zip" class="hidden"><div id="imp-say" class="bk-restore hidden"></div>`;
     const load = async () => {
       let info;
@@ -796,16 +938,17 @@ async function renderSection(sec) {
   } else if (sec === 'claude') {
     await renderClaudeSection(body);
   } else if (sec === 'keys') {
-    body.innerHTML = `<div class="sm-h">${tr('Hotkeys')}<button class="btn-ghost" id="keys-reset">${tr('Reset to defaults')}</button></div>`
-      + '<div class="kb-help">'
+    body.innerHTML = `<div class="sm-h">${tr('Hotkeys')}<button class="btn-ghost" id="keys-reset">${tr('Reset to defaults')}</button></div>${leadHTML(sec)}`
+      + '<div class="sm-panel sm-panel-pad"><div class="kb-help">'
       + KEY_ACTIONS.map((a) => `<div class="kbh-row kbh-remap" data-act="${a.id}" title="${esc(tr('click to assign your own shortcut'))}"><kbd>${esc(comboLabel(keyBinding(a.id)))}</kbd><span>${esc(tr(a.label))}</span></div>`).join('')
       + KEY_FIXED.map(([k, d]) => `<div class="kbh-row"><kbd>${esc(tr(k))}</kbd><span>${esc(tr(d))}</span></div>`).join('')
-      + '</div>'
+      + '</div></div>'
       + `<div class="kbh-note muted">${tr('click the rows above to assign your own shortcut (Esc cancels); the ones below are fixed')}</div>`;
     $('keys-reset').onclick = () => { setSetting('keymap', {}); renderSection('keys'); };
     body.querySelectorAll('.kbh-remap').forEach((row) => { row.onclick = () => listenRemap(row); });
   } else {
-    body.innerHTML = `<div class="sm-h">${tr('About')}</div>`
+    body.innerHTML = `<div class="sm-h">${tr('About')}</div>${leadHTML(sec)}`
+      + '<div class="sm-panel">'
       + `<div class="set-row"><span class="set-lab">${tr('Code version')}<small id="about-ver">…</small></span><span class="about-fresh" id="about-fresh"></span></div>`
       + `<div class="set-row upd-row"><span class="set-lab"><span id="about-branch-lab">${tr('Board updates')}</span><small id="about-upd-sub">…</small></span>`
       + `<span class="about-upd-side"><span class="about-fresh" id="about-upd"></span>`
@@ -816,13 +959,13 @@ async function renderSection(sec) {
       + `<details class="sm-more about-more"><summary><span class="set-lab">${tr("What's new")}<small id="about-news-sub">…</small></span></summary><div class="about-news" id="about-news">…</div></details>`
       + `<div class="set-row"><span class="set-lab">${tr('Check for updates')}<small id="about-recheck-sub">${tr('re-read branch state from GitHub')}</small></span><button class="btn-ghost" id="about-recheck">${tr('Check')}</button></div>`
       + `<div class="set-row"><span class="set-lab">${tr('Reload the page')}<small>${tr('re-read the board code right now')}</small></span><button class="btn-ghost" id="about-reload">${tr('Reload now')}</button></div>`
-      + `<div class="set-row"><span class="set-lab">${tr('Setup')}<small>${tr('the welcome wizard: language, how ▶ starts Claude, what the board shows, the sync')}</small></span><button class="btn-ghost" id="about-onboarding">${tr('Go through it again')}</button></div>`
+      + `</div><div class="sk-group-h">${tr('Help')}</div><div class="sm-panel"><div class="set-row"><span class="set-lab">${tr('Setup')}<small>${tr('the welcome wizard: language, how ▶ starts Claude, what the board shows, the sync')}</small></span><button class="btn-ghost" id="about-onboarding">${tr('Go through it again')}</button></div>`
       + `<div class="set-row"><span class="set-lab">${tr('Questions')}<small>${tr('about anything — write to the author on Telegram')}</small></span><a class="btn-ghost" href="${CONTACT_URL}" target="_blank" rel="noopener noreferrer">${CONTACT_NAME}</a></div>`
       + `<div class="set-row"><span class="set-lab">${tr('Using the board at work')}<small>${tr('free for everyone, nothing switched off — if it earns you money, $12 a year per person keeps it maintained')}</small></span>`
       + `<a class="btn-ghost" href="https://github.com/lamaohub/local-kanban/blob/main/docs/COMMERCIAL.md" target="_blank" rel="noopener noreferrer">${tr('Read')}</a></div>`
-      + `<div class="set-col"><span class="set-lab">${tr('Diagnostics')}</span><div class="bk-list" id="about-diag">…</div></div>`
+      + `</div><div class="sk-group-h">${tr('For the curious')}</div><div class="sm-panel"><div class="set-col"><span class="set-lab">${tr('Diagnostics')}</span><div class="bk-list" id="about-diag">…</div></div>`
       + `<details class="sm-more about-more"><summary><span class="set-lab">${tr('Setup via Claude')}<small>${tr('copy and paste into Claude chat — it will run the setup and ask you questions')}</small></span></summary>`
-      + setupPromptBlockHTML() + '</details>';
+      + setupPromptBlockHTML() + '</details></div>';
     wireSetupPrompt(body);
     $('about-reload').onclick = () => location.reload();
     $('about-onboarding').onclick = async () => { await requestCloseSettings(); if (!$('settings-overlay')) openOnboarding({ updated: false }); };
@@ -1006,28 +1149,37 @@ function ccRow(r) {
     + `<span class="cc-state cc-${st}" title="${esc(tr(word))}"><span class="cc-mark cc-${st}" aria-hidden="true">${mark}</span>${esc(tr(CC_WORD[st]))}</span></div>`;
 }
 async function renderClaudeSection(body) {
-  body.innerHTML = `<div class="sm-h" title="${esc(tr('What the board can use of Claude Code on this computer, and what it found. Nothing is started or sent anywhere to check it.'))}">Claude Code<button class="btn-ghost" id="cc-recheck">${tr('Check again')}</button></div>`
+  body.innerHTML = `<div class="sm-h" title="${esc(tr('What the board can use of Claude Code on this computer, and what it found. Nothing is started or sent anywhere to check it.'))}">Claude Code<button class="btn-ghost" id="cc-recheck">${tr('Check again')}</button></div>${leadHTML('claude')}`
     // and the subscription limits (the sidebar footer, which says "no data" for good to someone working in the Claude app)
     + `<div class="sk-group-h">${tr('Show on the board')}</div>`
-    + `<label class="set-row"><span class="set-lab">${tr('Claude usage')}<small>${tr('tokens and approximate money: the block on the dashboard and a line in the ⋯ menu of a card')}</small></span><input type="checkbox" class="set-toggle" data-set="showUsage"></label>`
-    + `<label class="set-row"><span class="set-lab">${tr('Claude limits')}<small>${tr('the 5-hour and weekly limits of the subscription, at the bottom of the sidebar')}</small></span><input type="checkbox" class="set-toggle" data-set="showLimits"></label>`
+    + '<div class="sm-panel">'
+    + `<label class="set-row" data-scene="usage"><span class="set-lab">${tr('Claude usage')}<small>${tr('tokens and approximate money: the block on the dashboard and a line in the ⋯ menu of a card')}</small></span><input type="checkbox" class="set-toggle" data-set="showUsage"></label>`
+    + `<label class="set-row" data-scene="limits"><span class="set-lab">${tr('Claude limits')}<small>${tr('the 5-hour and weekly limits of the subscription, at the bottom of the sidebar')}</small></span><input type="checkbox" class="set-toggle" data-set="showLimits"></label>`
     // of Claude now → Terminals is its chat or its terminal; a Claude the board did not start is always a chat
-    + `<div class="set-row"><span class="set-lab">${tr('Show Claude as')}<small>${tr('in a card and in Claude now → Terminals; a Claude started outside the board is always a chat')}</small></span><div class="kbsel set-sel" id="sel-chatView"></div></div>`
-    + `<div class="set-row"><span class="set-lab">${tr('Code editor')}<small>${tr('the button in a card opens the folder of the task there')}</small></span><div class="kbsel set-sel" id="sel-editor"></div></div>`
+    + `<div class="set-row" data-scene="chatView"><span class="set-lab">${tr('Show Claude as')}<small>${tr('in a card and in Claude now → Terminals; a Claude started outside the board is always a chat')}</small></span><div class="kbsel set-sel" id="sel-chatView"></div></div>`
+    + `<div class="set-row" data-scene="editor"><span class="set-lab">${tr('Code editor')}<small>${tr('the button in a card opens the folder of the task there')}</small></span><div class="kbsel set-sel" id="sel-editor"></div></div>`
+    + '</div>'
     + `<div class="sk-group-h">${tr('Starting tasks')}</div>`
-    + `<div class="set-row"><span class="set-lab">${tr('How ▶ starts Claude')}<small>${tr('what ▶ on To do and on a card does')}</small></span><div class="kbsel set-sel" id="sel-launch"></div></div>`
-    + `<div class="set-row"><span class="set-lab">${tr('Claude inside the board may')}<small>${tr('what it does without asking you')}</small></span><div class="kbsel set-sel" id="sel-permission"></div></div>`
-    + `<div class="set-row"><span class="set-lab">${tr('Which model Claude works on')}<small>${tr('inside the board and in Terminal; the model of a launch profile wins')}</small></span><div class="kbsel set-sel" id="sel-model"></div></div>`
-    + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks')}<small>${tr('inside the board and in Terminal; the Claude app keeps its own')}</small></span><div class="kbsel set-sel" id="sel-effort"></div></div>`
-    + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks on a check')}<small>${tr('a check of the tasks in Review (Claude review)')}</small></span><div class="kbsel set-sel" id="sel-effort-check"></div></div>`
+    + '<div class="sm-panel">'
+    + `<div class="set-row" data-scene="launch"><span class="set-lab">${tr('How ▶ starts Claude')}<small>${tr('what ▶ on To do and on a card does')}</small></span><div class="kbsel set-sel" id="sel-launch"></div></div>`
+    + `<div class="set-row" data-scene="permission"><span class="set-lab">${tr('Claude inside the board may')}<small>${tr('what it does without asking you')}</small></span><div class="kbsel set-sel" id="sel-permission"></div></div>`
+    + `<div class="set-row" data-scene="mind"><span class="set-lab">${tr('Which model Claude works on')}<small>${tr('inside the board and in Terminal; the model of a launch profile wins')}</small></span><div class="kbsel set-sel" id="sel-model"></div></div>`
+    + `<div class="set-row" data-scene="mindEffort"><span class="set-lab">${tr('How hard Claude thinks')}<small>${tr('inside the board and in Terminal; the Claude app keeps its own')}</small></span><div class="kbsel set-sel" id="sel-effort"></div></div>`
+    + `<div class="set-row" data-scene="mindCheck"><span class="set-lab">${tr('How hard Claude thinks on a check')}<small>${tr('a check of the tasks in Review (Claude review)')}</small></span><div class="kbsel set-sel" id="sel-effort-check"></div></div>`
+    + '</div>'
     + `<div class="sk-group-h">${tr('Launch profiles')}</div>`
-    + `<div class="set-row"><span class="set-lab">${tr('Open Profiles')}<small>${tr('the profile of the board and of each project, and set-up with Claude — which MCP servers, plugins and page publishing a start gets')}</small></span><button type="button" class="btn-ghost" id="pf-open">${tr('Open')}</button></div>`
+    + '<div class="sm-panel">'
+    + `<div class="set-row" data-scene="profiles"><span class="set-lab">${tr('Open Profiles')}<small>${tr('the profile of the board and of each project, and set-up with Claude — which MCP servers, plugins and page publishing a start gets')}</small></span><button type="button" class="btn-ghost" id="pf-open">${tr('Open')}</button></div>`
+    + '</div>'
     + `<div class="sk-group-h">${tr('Automations')}</div>`
-    + `<label class="set-row"><span class="set-lab">${tr('Turn on automations')}<small>${tr('a section in the sidebar: a check of Review starts by itself once Claude has finished the work of a project')}</small></span><input type="checkbox" class="set-toggle" id="set-automations"></label>`
+    + '<div class="sm-panel">'
+    + `<label class="set-row" data-scene="automations"><span class="set-lab">${tr('Turn on automations')}<small>${tr('a section in the sidebar: a check of Review starts by itself once Claude has finished the work of a project')}</small></span><input type="checkbox" class="set-toggle" id="set-automations"></label>`
+    + '</div>'
     + '<div id="cc-list" class="cc-list">…</div>';
   $('pf-open').onclick = () => { closeSettingsModal(); selectProject(PROFILES); };
   const avail = await loadLaunchOptions();
   if (!$('sel-launch')) return; // the window was closed meanwhile
+  stageData.avail = avail || {};
   buildSelect($('sel-launch'), { value: launchShown(pickedSetting('launch'), avail), options: [{ value: 'auto', label: tr('Automatically') }, { value: 'board', label: tr('Inside the board — at once, no windows') }, { value: 'desktop', label: tr('In the Claude app') }, { value: 'terminal', label: tr('In Terminal') }, { value: 'copy', label: tr('Only copy the prompt') }], onChange: (v) => setSetting('launch', v) });
   buildSelect($('sel-model'), { value: startModel(getSetting('model')) || '', options: [{ value: '', label: tr('As in the settings of Claude Code') }, ...MODELS.map((m) => ({ value: m.id, label: m.label }))], onChange: (v) => setSetting('model', v) });
   buildSelect($('sel-effort'), { value: effortOf(getSetting('effort')) || '', options: [{ value: '', label: tr('As in the settings of Claude Code') }, ...EFFORTS.map((v) => ({ value: v, label: tr(EFFORT_LABELS[v]) }))], onChange: (v) => setSetting('effort', v) });
@@ -1085,12 +1237,14 @@ async function loadClaude(note = null) {
   if (seq !== claudeSeq || !list) return; // overtaken, or the section was closed
   const groups = setupView(d);
   const btn = hooksButtons(d.settings);
+  stageData.lines = scanLines(groups.flatMap((g) => g.rows), tr);
+  repaintScene('scan');
   loadClaude.buttons = { 'cc-connect': btn.connect, 'cc-disconnect': btn.disconnect };
   // nothing was written by itself, so the buttons' reason would only repeat them
   const why = btn.why && !d.settings?.error && !note?.bad ? btn.why : null;
   list.innerHTML = groups.map((g) => {
-    // the rows of «Starting tasks» go under its two settings, which the section draws above the list
-    const head = g.id === 'programs' ? '' : `<div class="sk-group-h">${esc(tr(g.title))}</div>`;
+    const name = tr(g.id === 'programs' ? 'This computer' : g.title);
+    const head = `<div class="sk-group-h">${esc(name)}</div>`;
     // the file the connection lives in (the folder's own row names the folder)
     const where = g.id === 'connection' ? `<div class="cc-where muted">${esc(d.settings?.path || '')}</div>` : '';
     const actions = g.id === 'connection'
@@ -1099,7 +1253,7 @@ async function loadClaude(note = null) {
         + (why ? `<div class="kbh-note warn cc-why">${esc(tr(why))}</div>` : '')
         + `<div class="cc-done ${note?.bad ? 'kbh-note warn' : 'muted'}${note ? '' : ' hidden'}" id="cc-done">${esc(note?.text || '')}</div>`
       : '';
-    return head + where + g.rows.map(ccRow).join('') + actions;
+    return `${head}<div class="sm-panel sm-panel-cc" data-scene="scan" data-name="${esc(tr('This computer'))}">${where}${g.rows.map(ccRow).join('')}${actions}</div>`;
   }).join('');
   list.querySelectorAll('.cc-goto').forEach((b) => {
     b.onclick = () => document.querySelector(`#settings-overlay .sm-nav-item[data-sec="${CSS.escape(b.dataset.sec)}"]`)?.click();
@@ -1198,9 +1352,9 @@ async function loadSkillText(name) {
   updateSkillState(r.exists ? '' : tr('the skill is not installed — the file will be created on save'));
 }
 async function renderSkillsSection(body) {
-  body.innerHTML = `<div class="sm-h">${tr('Skills')}<button class="btn-ghost" id="sk-new">${tr('＋ New skill')}</button></div>`
-    + `<div class="set-row hidden" id="sk-where" title="${esc(tr('Skills are the instructions Claude reads. They live outside the board, in the skills folder of the Claude folder, and the board only shows and updates them.'))}"></div>`
-    + '<div id="sk-list" class="bk-list">…</div>'
+  body.innerHTML = `<div class="sm-h">${tr('Skills')}<button class="btn-ghost" id="sk-new">${tr('＋ New skill')}</button></div>${leadHTML('skills')}`
+    + `<div class="sm-panel sm-panel-pad"><div class="set-row hidden" id="sk-where" title="${esc(tr('Skills are the instructions Claude reads. They live outside the board, in the skills folder of the Claude folder, and the board only shows and updates them.'))}"></div>`
+    + '<div id="sk-list" class="bk-list">…</div></div>'
     + `<div class="set-col sk-edit hidden" id="sk-edit">
         <span class="set-lab">${tr('Skill file')}<small class="sk-path" id="sk-path"></small></span>
         <div class="kbh-note warn hidden" id="sk-link-warn"></div>

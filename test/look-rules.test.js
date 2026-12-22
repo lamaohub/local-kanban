@@ -84,9 +84,10 @@ test('a list that scrolls inside a window shows a narrow grey scrollbar', () => 
   assert.match(rule('#sk-list'), /overflow-y:\s*auto/, 'the skills list no longer scrolls by itself');
 });
 
+// five groups take ~660px.
 test('the menu of Settings fits the window and shows its bar when it does not', () => {
   const h = Number(rule('.settings-modal').match(/(?:^|;)\s*height:\s*(\d+)px/)?.[1]);
-  assert.ok(h >= 580, `the Settings window is ${h}px tall — the 13 sections do not fit`);
+  assert.ok(h >= 700, `the Settings window is ${h}px tall — the 16 sections do not fit`);
   assert.match(rule('.sm-nav'), /scrollbar-width:\s*auto/, 'the menu of Settings hides its scrollbar again');
   assert.match(rule('.sm-nav::-webkit-scrollbar-thumb'), /color-mix/, 'the menu of Settings has no grey thumb');
 });
@@ -195,7 +196,8 @@ test('the waiting words of a column chat have a ceiling and their own scroll', (
 // on top — beside a section at 190px they left it 175px, and its rows went past the edge
 test('the settings window is wide, fits the window, and on a phone lists its sections on top', () => {
   const m = rule('.settings-modal');
-  assert.match(m, /width:\s*920px/, 'the settings window opens narrow again');
+  assert.match(m, /width:\s*1240px/, 'the settings window has no room for the picture beside a section');
+  assert.match(css, /@media \(max-width: 1239px\) \{\s*\.settings-modal \{ width: 920px; \}\s*\.sm-stage \{ display: none; \}/);
   assert.match(m, /max-width:\s*94vw/, 'the settings window can go past the window');
   const phone = /@media \(max-width: 600px\) \{([^]*?)\n\}/.exec(css.slice(css.indexOf('.sm-main {')))?.[1] || '';
   assert.match(phone, /\.settings-modal \{ flex-direction: column; \}/, 'on a phone the sections stand beside the section');
