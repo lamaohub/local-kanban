@@ -365,7 +365,7 @@ function buildCatSelect(cur, cats) {
   box.dataset.value = cur;
   const items = [...cats, '__new__'];
   const label = (v) => (v === '__new__' ? tr('New section…') : tr(v));
-  box.innerHTML = `<button type="button" class="pp-sel-btn"><span class="pp-sel-val">${esc(label(cur))}</span><span class="pp-sel-chev">▾</span></button>`
+  box.innerHTML = `<button type="button" class="pp-sel-btn"><span class="pp-sel-val">${esc(label(cur))}</span><span class="pp-sel-chev">${ic('chevron', 12)}</span></button>`
     + `<div class="pp-sel-list">${items.map((v) =>
         `<div class="pp-sel-opt${v === cur ? ' active' : ''}" data-v="${esc(v)}">${v === '__new__' ? `${ic('plus', 12)} ${esc(tr('New section…'))}` : esc(label(v))}</div>`).join('')}</div>`;
   box.onclick = (e) => {

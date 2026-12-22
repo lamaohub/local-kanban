@@ -200,7 +200,7 @@ test('CK-812: a card opened while the one before is leaving comes in over the na
 
 test('CK-814: the List/Terminals switch stands at the same place in both views', () => {
   const css = read('style.css');
-  assert.match(css, /\.now-view\.now-terms \{ padding: 16px 20px 14px;/, 'the switch moves up when the view changes');
+  assert.match(css, /\.now-view\.now-terms \{ padding: 16px 24px 14px;/, 'the switch moves up when the view changes');
   assert.match(css, /\.now-terms \.now-bar-slot \{ width: 100%; max-width: 860px; margin: 0 auto; \}/, 'the switch runs to the window\'s edge in Terminals');
 });
 

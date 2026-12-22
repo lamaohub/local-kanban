@@ -1,4 +1,4 @@
-import { api, esc, popoverPlacement, tr } from './core.js';
+import { api, esc, ic, popoverPlacement, tr } from './core.js';
 import { hostHint, hostMatches } from './host-rules.js';
 
 export function attachHostPick(input, { placeholder } = {}) {
@@ -12,7 +12,7 @@ export function attachHostPick(input, { placeholder } = {}) {
   chev.className = 'host-chev';
   chev.tabIndex = -1;
   chev.setAttribute('aria-label', tr('known SSH hosts'));
-  chev.textContent = '▾';
+  chev.innerHTML = ic('chevron', 12);
   const list = document.createElement('div');
   list.className = 'kbsel-list host-list';
   wrap.append(chev, list);

@@ -1015,7 +1015,7 @@ export function buildSelect(host, opts) {
   const cur = () => opts.options.find((o) => String(o.value) === host.dataset.value);
   const optHTML = (o) => `${o.dot ? `<span class="dot s-${o.dot}"></span>` : ''}${esc(o.label)}`;
   const searchHTML = opts.search ? `<div class="kbsel-search"><input type="text" class="kbsel-search-input" placeholder="${tr('search boards…')}"></div>` : '';
-  host.innerHTML = `<button type="button" class="kbsel-btn"><span class="kbsel-val"></span><span class="kbsel-chev">▾</span></button>`
+  host.innerHTML = `<button type="button" class="kbsel-btn"><span class="kbsel-val"></span><span class="kbsel-chev">${ic('chevron', 12)}</span></button>`
     + `<div class="kbsel-list">${searchHTML}${opts.options.map((o) =>
         `<div class="kbsel-opt${o.rightHTML ? ' has-r' : ''}${host.dataset.value === String(o.value) ? ' active' : ''}${o.disabled ? ' disabled' : ''}" data-v="${esc(String(o.value))}">${optHTML(o)}${o.rightHTML ? `<span class="kbsel-opt-r">${o.rightHTML}</span>` : ''}</div>`).join('')}</div>`;
   const valBox = host.querySelector('.kbsel-val');

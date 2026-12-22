@@ -8,6 +8,21 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.50]
+
+### Changed
+
+- **One grid for every page.** The title, the search, the columns with their cards, the dashboard and the sections of Claude start at the same line; panels have the same padding, and titles in lists start at one line whatever the length of the task's key. On a phone the dashboard and a project's settings are as wide as the other sections.
+- **The arrows of lists are icons**: the character they were drawn with came out as a dot.
+
+### Fixed
+
+- **Settings: every row has its line, and none stands under the title.** The line was missing in the middle of General and GitHub sync. The archive keeps its counts in one column, a switch stands at the right on a phone too, and buttons no longer break in two.
+- **A card with no labels and no links** showed the launch profile 12 pixels in.
+- **Health on a phone**: its four tabs fill the line instead of three and a leftover.
+- **Broken terminals name their project**: a narrow column had room for a piece of "Session broke off" only.
+- **A long choice in a list ends in "…"**, and the times of a step in the chat are shown whole or not at all — not as a single letter.
+
 ## [2.0.0-beta.49]
 
 ### Fixed
