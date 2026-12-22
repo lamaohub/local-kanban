@@ -96,7 +96,7 @@ as arrays of objects. Nested-route params follow one scheme: `:commentId`, `:att
 | `GET /api/tasks/:key/chat/doc/:toolId?session=` | the Markdown file a `Write` or `Edit` step of the task's session changed — found by the step's id (`doc` of the step), never by a path: a `.md`/`.markdown` file (the file a link leads to must be one too), at most 2 MB. `{name, text}` |
 | `GET /api/tasks/:key/chat/image/:ref?session=` | a picture the person sent in a turn of the task's session — Claude Code keeps it in the transcript itself; `ref` is one of the turn's `shots`: a picture type its own bytes confirm, at most 25 MB; anything the chat does not offer is 404 |
 | `GET /api/launch` | `{board, desktop, terminal, cli}` — which ways of starting Claude this machine has |
-| `POST /api/launch` | start Claude: `{mode: board, text, project, keys?, permission?, effort?, attempt?}` (inside the board; `attempt: n` — in that attempt's copy, beside the task's other Claude, moving nothing) or `{mode: desktop\|terminal, text, project?}` (`effort?` for terminal), or open a session that worked on a task: `{mode: desktop, host}` / `{mode: terminal, resume, project?}` — see below |
+| `POST /api/launch` | start Claude: `{mode: board, text, project, keys?, permission?, effort?, model?, attempt?}` (inside the board; `attempt: n` — in that attempt's copy, beside the task's other Claude, moving nothing) or `{mode: desktop\|terminal, text, project?}` (`effort?`, `model?` for terminal), or open a session that worked on a task: `{mode: desktop, host}` / `{mode: terminal, resume, project?}` — see below |
 | `GET /api/tasks/:key/terminal` | the board's own Claude on this task: `{session, dead, exit?, cols, screen, wraps, links, v}`, or `{session: null}`; `?cols=` lays its window out for a screen that wide, `?seen=<v>` answers `{same: true, v}` while nothing changed — see below |
 | `POST /api/tasks/:key/terminal` | type into it: `{text?, key?}` |
 | `POST /api/tasks/:key/terminal/message` | a message to that Claude: `{text}` — only while it waits at its prompt; 409 with `reason` otherwise |
@@ -206,7 +206,7 @@ orders all of them, `PATCH|DELETE …/batches/:batchId` renames or deletes one (
 `POST /api/tasks/:id/epic/place` `{key, batch, before}` puts a task into a batch (`batch: null` — out of the batches;
 `batch_name` instead — a number or a title, a title not there makes the batch) before the task `before`, or at the end; the
 task becomes a sub-task of the epic. Every one answers with the epic's view. `POST …/batches/:batchId/run` `{words: {run,
-doTask, epic, through}, launch: {permission, effort}, force}` (`through` — said to Claude while the epic runs straight through) starts the batch's next portion inside the board and the following ones
+doTask, epic, through}, launch: {permission, effort, model}, force}` (`through` — said to Claude while the epic runs straight through) starts the batch's next portion inside the board and the following ones
 as each goes out of work; with another batch of the epic running it is refused with 409 `reason: 'batch-running'` and that
 batch's `batch`, unless `force`; nothing to start — 409 `nothing`. `POST …/batches/:batchId/stop` starts no next portion.
 Starting and stopping are the owner's only. The list and `task.updated` carry `epic: {batches_n, tasks_n, closed_n, current}`
@@ -221,7 +221,7 @@ state, created_at, ended_at, error, check_key, check_status, repeat}`, times in 
 since it was set), `working`, `planned` (a schedule between its runs), `held` (`reason`: `question`, `ask`, `sent-back`, `limit`, `limit-high`, `check-open`, `nothing`, `queue-empty`, `day-cap`, `busy`,
 `off`) or `ready` — with the `keys` it is about, and `due_at` once its pause runs. `POST` takes `delay_min` (whole
 minutes, 0–120, default 3), `words` — the check's `{title, tasks, later, done, report, run, doTask}` in the page's
-language — and `launch` `{permission, effort}` for the start; 409 `no-folder` when the project has no folder here. Every change goes out as the event `automation.updated`
+language — and `launch` `{permission, effort, model}` for the start (`PUT /api/automations/extras` takes no `model`: it only continues sessions); 409 `no-folder` when the project has no folder here. Every change goes out as the event `automation.updated`
 with the same view.
 
 ## Projects
@@ -349,7 +349,9 @@ prompt goes to tmux as an argument, and tmux takes 16 364 bytes for the whole st
 two. `permission` is `auto` (the default), `acceptEdits`,
 `manual` or `plan`. `effort` — `low`, `medium`, `high`, `xhigh` or `max` — goes as `CLAUDE_CODE_EFFORT_LEVEL`, inside the
 board and in the Terminal, and stands above any level of the person's own for that session; without it Claude Code
-decides by its own settings. The Claude app takes no level from its link: a desktop start with `effort` is refused. In any of them the board's own working commands (`kb take`, `info`, `note`, `review`…)
+decides by its own settings. The Claude app takes no level from its link: a desktop start with `effort` is refused. `model` — a model id — goes as `--model` to a new start, inside the board
+and in the Terminal; the launch profile's own model wins, and a profile with another provider or a model in its
+environment gets none. With `resume` it is refused: a continued session keeps its model. With `desktop` too. In any of them the board's own working commands (`kb take`, `info`, `note`, `review`…)
 go without asking — `kb done`, `cancel` and `rm` do not. The board picks the session id and ties it to every task in `keys` at once, so
 `GET /api/tasks/:key` has `terminal: {session, dead}` while the task is still in To do. Claude gets the
 environment a terminal of the person would have, not the board's own (`PORT`, pm2's variables, a Claude

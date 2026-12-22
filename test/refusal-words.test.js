@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 import Fastify from 'fastify';
 import { imageTooLarge, refusalLine, refusalText } from '../public/js/unsaved.js';
+import { startModel } from '../public/js/chat-models.js';
 import { boardOnly, effortOf, startEffort, checksOnly, manualRefusal } from '../public/js/launch-rules.js';
 
 /* ── the server's own refusals ── */
@@ -410,7 +411,7 @@ test('a start of Claude the server refuses says why in the board\'s words — th
   const box = {
     tr: (s) => `ru:${s}`, refusalLine,
     styledAlert: (m) => alerts.push(m), flashButton: () => {}, openTerminalOf: () => {}, copyText: async () => true,
-    askProjectFolder: async () => false, getSetting: () => 'board', pickedSetting: () => 'board', boardOnly, effortOf, startEffort, checksOnly, launchMode: async () => 'board',
+    askProjectFolder: async () => false, getSetting: () => 'board', pickedSetting: () => 'board', boardOnly, effortOf, startEffort, startModel, checksOnly, launchMode: async () => 'board',
     manualRefusal, refresh: () => {},
     refusalText, state: { drawerKey: null }, closeDrawer: () => {},
     failure: null,

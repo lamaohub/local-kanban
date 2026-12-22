@@ -8,7 +8,7 @@ import { currentLimits } from './claude-limits.js';
 import { currentLive, currentQuestions, screensKnown } from './claude-live.js';
 import { CHECK_LABEL, atWork, checkDescription, holdsCheck } from '../public/js/review-rules.js';
 import { PERMISSION_MODES } from './phantom.js';
-import { EFFORT_LEVELS } from './launch.js';
+import { EFFORT_LEVELS, RESUME_MODEL, modelProblem } from './launch.js';
 import { ADOPT_TOKEN } from './claude-sessions.js';
 import { RESUME_LAUNCH, RESUME_SWITCH, boardNote, tickResume } from './auto-resume.js';
 import { HEALTH_SWITCH, healthSoon, tickHealth } from './auto-health.js';
@@ -65,10 +65,11 @@ export function ruleProblem(b) {
     if (p.day !== undefined && p.day !== null && !(Number.isInteger(p.day) && p.day >= 0 && p.day <= 6)) return 'plan.day: a day of the week, 0…6, or null for every day';
   }
   const l = b.launch;
-  if (l !== undefined && (!l || typeof l !== 'object' || Array.isArray(l))) return 'launch: {permission, effort}';
+  if (l !== undefined && (!l || typeof l !== 'object' || Array.isArray(l))) return 'launch: {permission, effort, model}';
   // known when the rule is set — not an hour later, after the batch and the pause, with a stray check left in To do (review)
   if (l?.permission !== undefined && !PERMISSION_MODES.includes(l.permission)) return `launch.permission: one of ${PERMISSION_MODES.join(', ')}`;
   if (l?.effort !== undefined && !EFFORT_LEVELS.includes(l.effort)) return `launch.effort: one of ${EFFORT_LEVELS.join(', ')}`;
+  if (modelProblem(l?.model)) return `launch.${modelProblem(l.model)}`;
   return null;
 }
 
@@ -184,7 +185,7 @@ export function armRule(project, b, now = Date.now()) {
   const held = db.prepare("SELECT id FROM automations WHERE project_id = ? AND kind = ? AND state = 'armed'").get(project.id, kind);
   if (held) return { code: 409, error: 'this project already has an automation waiting', reason: 'armed', id: held.id };
   const words = Object.fromEntries([...wordsOf(kind), ...(b.fix ? ['back'] : [])].map((k) => [k, b.words[k]]));
-  const launch = { ...(b.launch?.permission ? { permission: b.launch.permission } : {}), ...(b.launch?.effort ? { effort: b.launch.effort } : {}) };
+  const launch = { ...(b.launch?.permission ? { permission: b.launch.permission } : {}), ...(b.launch?.effort ? { effort: b.launch.effort } : {}), ...(b.launch?.model ? { model: b.launch.model } : {}) };
   const delay = (b.delay_min ?? DELAY_DEFAULT_MIN) * 60;
   // work already going on counts: the person sets the rule while Claude is at the batch (the owner's case)
   const r = db.prepare(`INSERT INTO automations (project_id, kind, delay_s, words, launch, created_at, repeat, fix, plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -293,6 +294,7 @@ export function extrasProblem(b) {
   if (l !== undefined && (!l || typeof l !== 'object' || Array.isArray(l))) return 'launch: {permission, effort}';
   if (l?.permission !== undefined && !PERMISSION_MODES.includes(l.permission)) return `launch.permission: one of ${PERMISSION_MODES.join(', ')}`;
   if (l?.effort !== undefined && !EFFORT_LEVELS.includes(l.effort)) return `launch.effort: one of ${EFFORT_LEVELS.join(', ')}`;
+  if (l?.model !== undefined) return `launch.${RESUME_MODEL}`; // the board only continues sessions with these
   return null;
 }
 

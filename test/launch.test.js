@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import Fastify from 'fastify';
 import { boardOnly, effortOf, startEffort, checksOnly, launchPick, withBoardAddress, withFolders } from '../public/js/launch-rules.js';
+import { startModel } from '../public/js/chat-models.js';
 import { osascriptWorks, osascriptReads, parseAppleString, readAppleString } from './apple-string.js';
 import { bin as fullPath } from '../src/bin-path.js'; // `bin` is a folder in some tests here
 
@@ -260,7 +261,7 @@ test('the page puts the address into the prompt only for the app and a copy — 
     const copied = [];
     const box = {
       api: async (method, path, body) => { if (method === 'POST') posted.push(body); return method === 'GET' ? { board: true, desktop: true, terminal: true, cli: true } : { ok: true, keys: body?.keys }; },
-      getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, checksOnly, state: {},
+      getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, startModel, checksOnly, state: {},
       copyText: async (t) => { copied.push(t); return true; }, tr: (s) => s, styledAlert() {}, openTerminalOf() {}, askProjectFolder: async () => false,
       setTimeout: () => 0, ic: () => '', promptHere: (s) => `${s}\n<address>`, copyHere: (s, slugs) => `${s}\n<folder of ${slugs}>\n<address>`,
     };
@@ -291,7 +292,7 @@ test('the copies of To do and Backlog and the copied resume line name the board,
     const box = {
       location: { port: own }, withBoardAddress, withFolders, KB_DEFAULT_PORT: '3100', ALL: '__all__', state: { slug: 'site', projects: [{ slug: 'site', path: '/code/site' }, { slug: 'other', path: '' }] },
       tr: (s) => s, ic: () => '', setTimeout: () => 0, copyText: async (t) => { copied.push(t); return true; },
-      api: async () => ({ desktop: false, terminal: false, cli: false, ...(listens ? { port: listens } : {}) }), getSetting: () => 'copy', pickedSetting: () => 'copy', launchPick, boardOnly, effortOf, startEffort, checksOnly,
+      api: async () => ({ desktop: false, terminal: false, cli: false, ...(listens ? { port: listens } : {}) }), getSetting: () => 'copy', pickedSetting: () => 'copy', launchPick, boardOnly, effortOf, startEffort, startModel, checksOnly,
     };
     vm.runInNewContext(['var launchAvail = null;', piece('function boardPort('), piece('const promptHere ', ';\n'), piece('const foldersOf ', ';\n'), piece('const copyHere ', ';\n'), piece('export function todoPromptText('),
       piece('export async function loadLaunchOptions('), piece('async function launchMode('), piece('function flashButton('),
@@ -341,7 +342,7 @@ test('the copy of Backlog and a copy by a key\'s prefix name the project\'s fold
     location: { port: '3100' }, withBoardAddress, withFolders, KB_DEFAULT_PORT: '3100', ALL: '__all__',
     state: { slug: 'site', projects: [{ slug: 'site', prefix: 'SIT', path: '/code/site' }] },
     tr: (s) => s, ic: () => '', setTimeout: () => 0, copyText: async (t) => { copied.push(t); return true; },
-    api: async () => ({ port: 3100 }), getSetting: () => 'copy', pickedSetting: () => 'copy', launchPick, boardOnly, effortOf, startEffort, checksOnly,
+    api: async () => ({ port: 3100 }), getSetting: () => 'copy', pickedSetting: () => 'copy', launchPick, boardOnly, effortOf, startEffort, startModel, checksOnly,
   };
   vm.runInNewContext(['var launchAvail = null;', piece('function boardPort('), piece('const promptHere ', ';\n'), piece('const foldersOf ', ';\n'),
     piece('const copyHere ', ';\n'), piece('export async function loadLaunchOptions('), piece('async function launchMode('), piece('function flashButton('),

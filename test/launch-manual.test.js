@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import Fastify from 'fastify';
+import { startModel } from '../public/js/chat-models.js';
 import { boardOnly, effortOf, startEffort, checksOnly, forClaude, isManual, launchPick, manualRefusal } from '../public/js/launch-rules.js';
 
 const KB = fileURLToPath(new URL('../bin/kb', import.meta.url));
@@ -142,7 +143,7 @@ test('the page says which check goes first, offers to open it, starts nothing el
         if (method === 'GET') return { board: true, desktop: true, terminal: true, cli: true };
         throw Object.assign(new Error('MN-1 is already checking this project'), { status: 409, body: { error: 'x', reason: 'check-open', key: 'MN-1' } });
       },
-      getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, checksOnly, state: {},
+      getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, startModel, checksOnly, state: {},
       copyText: async () => true, tr: (s) => `«${s}»`, styledAlert: (s) => asked.push(`alert ${s}`), openTerminalOf() {}, askProjectFolder: async () => false,
       styledConfirm: async (s, o) => { asked.push(`${s} [${o.okLabel}]`); return true; }, openDrawer: (k) => opened.push(k),
       refresh: () => { refreshed += 1; }, manualRefusal, setTimeout: () => 0, promptHere: (s) => s, copyHere: (s) => s,
@@ -224,7 +225,7 @@ test('the page says a start was refused for a task done by hand in its own words
           if (method === 'GET') return { board: true, desktop: true, terminal: true, cli: true };
           throw Object.assign(new Error('done by hand (noclaude), so Claude is not started on it: MN-7'), { status: 409, body: { error: 'x', reason: 'manual', manual: ['MN-7'] } });
         },
-        getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, checksOnly, state: {},
+        getSetting: (k) => ({ launch: setting, permission: 'auto' })[k], pickedSetting: (k) => ({ launch: setting, permission: 'auto' })[k], launchPick, boardOnly, effortOf, startEffort, startModel, checksOnly, state: {},
         copyText: async () => true, tr: (s) => `«${s}»`, styledAlert: (s) => said.push(s), openTerminalOf() {}, askProjectFolder: async () => false,
         refresh: () => { refreshed += 1; }, manualRefusal, setTimeout: () => 0, promptHere: (s) => s, copyHere: (s) => s,
       };

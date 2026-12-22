@@ -3,7 +3,7 @@ import { emit } from './bus.js';
 import { automationsOn, launchOnBoard } from './automations.js';
 import { currentLimits } from './claude-limits.js';
 import { PERMISSION_MODES } from './phantom.js';
-import { EFFORT_LEVELS } from './launch.js';
+import { EFFORT_LEVELS, modelProblem } from './launch.js';
 import { batchesOf, epicSettings, saveLaunch, saveRun } from './epics.js';
 import { worktreeOf } from './worktrees.js';
 
@@ -66,9 +66,10 @@ export function nextBatch(batches, doneId, portion, run = {}, through = false) {
 /** A problem with what the page sends to start a batch, or null. */
 export function runProblem(b) {
   const l = b?.launch;
-  if (l !== undefined && (!l || typeof l !== 'object' || Array.isArray(l))) return { error: 'launch: {permission, effort}', field: 'launch' };
+  if (l !== undefined && (!l || typeof l !== 'object' || Array.isArray(l))) return { error: 'launch: {permission, effort, model}', field: 'launch' };
   if (l?.permission !== undefined && !PERMISSION_MODES.includes(l.permission)) return { error: `launch.permission: one of ${PERMISSION_MODES.join(', ')}`, field: 'launch' };
   if (l?.effort !== undefined && !EFFORT_LEVELS.includes(l.effort)) return { error: `launch.effort: one of ${EFFORT_LEVELS.join(', ')}`, field: 'launch' };
+  if (modelProblem(l?.model)) return { error: `launch.${modelProblem(l.model)}`, field: 'launch' };
   const w = b?.words;
   if (!w || typeof w !== 'object' || Array.isArray(w)) return { error: 'words: {run, doTask, epic} in the page\'s language', field: 'words' };
   for (const k of ['run', 'doTask', 'epic']) if (typeof w[k] !== 'string' || !w[k].trim() || w[k].length > WORD_MAX) return { error: `words.${k}: text`, field: 'words' };
@@ -106,10 +107,10 @@ export function ownCopies(epicId, epicKey) {
 }
 
 /* One start of Claude through the board's own route (`launchOnBoard` of the Automations — `POST /api/launch` inside the
-   board, a task a live Claude still holds left out), with the person's permission and effort. */
+   board, a task a live Claude still holds left out), with the person's permission, effort and model. */
 async function launch(app, epicKey, batch, project, keys, saved, through) {
   const { res, keys: started } = await launchOnBoard(app, (k) => ({ mode: 'board', project, keys: k, text: portionText(saved.words, epicKey, batch, k, through),
-    ...(saved.permission ? { permission: saved.permission } : {}), ...(saved.effort ? { effort: saved.effort } : {}) }), keys);
+    ...(saved.permission ? { permission: saved.permission } : {}), ...(saved.effort ? { effort: saved.effort } : {}), ...(saved.model ? { model: saved.model } : {}) }), keys);
   const body = (() => { try { return res.json(); } catch { return {}; } })();
   return res.statusCode < 300 ? { ok: true, keys: started } : { ok: false, code: res.statusCode, body };
 }
@@ -151,7 +152,7 @@ export async function runBatch(app, epic, batchId, b) {
   }
   const other = runningBatch(epic.id, batch.id);
   if (other && !b.force) return { code: 409, reason: 'batch-running', error: `batch ${other.n} of ${epic.key} is still running — start batch ${batch.n} next to it?`, batch: other.n };
-  saveLaunch(epic.id, { words: { run: b.words.run, doTask: b.words.doTask, epic: b.words.epic, ...(b.words.through ? { through: b.words.through } : {}) }, ...(b.launch?.permission ? { permission: b.launch.permission } : {}), ...(b.launch?.effort ? { effort: b.launch.effort } : {}) });
+  saveLaunch(epic.id, { words: { run: b.words.run, doTask: b.words.doTask, epic: b.words.epic, ...(b.words.through ? { through: b.words.through } : {}) }, ...(b.launch?.permission ? { permission: b.launch.permission } : {}), ...(b.launch?.effort ? { effort: b.launch.effort } : {}), ...(b.launch?.model ? { model: b.launch.model } : {}) });
   const r = await startPortion(app, epic, batch, portion);
   if (!r.ok) return { code: r.code, ...r.body };
   return { code: 200, started: r.keys };

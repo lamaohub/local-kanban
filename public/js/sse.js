@@ -13,6 +13,7 @@ import { applyAskEvent, loadAsks } from './asks.js';
 import { callHears } from './call.js';
 import { checksLine, usageLine } from './usage-rules.js';
 import { resumeWords } from './resume-rules.js';
+import { startModel } from './chat-models.js';
 import { KB_DEFAULT_PORT, boardOnly, checksOnly, launchPick, manualRefusal, startEffort, withBoardAddress, withFolders } from './launch-rules.js';
 import { refusalLine, refusalText } from './unsaved.js';
 import { repaintReview } from './review.js';
@@ -707,9 +708,10 @@ export async function resumeOnBoard({ key, session, btn, again = false }) {
 export async function launchInClaude({ text, project, keys, btn, again = false, check }) {
   let mode = await launchMode();
   const effort = startEffort(check ?? checksOnly(keys, state.tasks), getSetting('effort'), getSetting('effortCheck'));
+  const model = startModel(getSetting('model'));
   if (mode === 'board') {
     try {
-      const r = await api('POST', '/api/launch', { mode, text, project: project || undefined, keys: keys?.length ? keys : undefined, permission: getSetting('permission'), effort }, { quiet: true });
+      const r = await api('POST', '/api/launch', { mode, text, project: project || undefined, keys: keys?.length ? keys : undefined, model, permission: getSetting('permission'), effort }, { quiet: true });
       flashButton(btn, true);
       openTerminalOf(r.keys?.[0], r);
       return;
@@ -733,7 +735,7 @@ export async function launchInClaude({ text, project, keys, btn, again = false, 
   }
   if (mode === 'copy') { flashButton(btn, await copyText(copyHere(text, [project])), tr('copied — paste it into Claude')); return; }
   // the Claude app, where the person still has to send the prompt — that Claude moves them itself)
-  await postLaunch({ mode, text: mode === 'desktop' ? promptHere(text) : text, project: project || undefined, keys: keys?.length ? keys : undefined, effort: mode === 'terminal' ? effort : undefined }, btn);
+  await postLaunch({ mode, text: mode === 'desktop' ? promptHere(text) : text, project: project || undefined, keys: keys?.length ? keys : undefined, model: mode === 'terminal' ? model : undefined, effort: mode === 'terminal' ? effort : undefined }, btn);
 }
 function askProjectFolder({ project, name, missing, suggest }) {
   return new Promise((resolve) => {

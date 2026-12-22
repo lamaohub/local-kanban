@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.48]
+
+### Added
+
+- **The model of a start is picked next to the effort.** Settings → Claude Code → Starting tasks has "Which model Claude works on": ▶ inside the board and in Terminal, an epic's batch, an automation and one more attempt start on it. Until now a model could only be set in a launch profile; a profile with a model of its own (or with another provider) still wins, and a continued session keeps the model it worked on. `POST /api/launch` takes `model`.
+
 ## [2.0.0-beta.47]
 
 ### Added

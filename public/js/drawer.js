@@ -5,6 +5,7 @@ import { WORKING, buildSelect, canMoveTo, clearSelection, closeOpenSelect, colSo
 import { $, ALL, statusesFor, LABEL_COLORS, LABEL_SELECTABLE, PRI_LEVELS, TITLE_LABEL_WORDS, api, apiBlob, dropUnsaved, esc, ghSyncOn, ic, noteUnsaved, retryUnsaved, seg, state, tr } from './core.js';
 import { columnComparator, DEFAULT_SORT } from './order.js';
 import { mountChat } from './chat.js';
+import { startModel } from './chat-models.js';
 import { getSetting, openSettingsModal, plural, setClaudeView } from './settings.js';
 import { onPhone } from './phone-rules.js';
 import { NARROW, closeTopLayer, currentProject, layersOpen, overlayLayer, popLayer, pushLayer, selectProject, styledAlert, styledConfirm, watchLayers } from './sidebar.js';
@@ -224,7 +225,7 @@ async function renderAttempts(box, t, note) {
       const a = await api('POST', `/api/tasks/${seg(key)}/attempts`, { profile: pv ? Number(pv) : null }, { quiet: true });
       const text = [tr('Run the kanban skill'), tr('Attempt {n} at the task {key}: another Claude does the same task beside you, in a copy of its own. Do not move the task and do not hand it in — work in this folder (the branch {branch}), commit there, then leave a note: kb note {key} "Attempt {n}: what you did and how it differs".')
         .replaceAll('{n}', a.n).replaceAll('{key}', key).replaceAll('{branch}', a.branch)].join('\n');
-      await api('POST', '/api/launch', { mode: 'board', project: t.project, keys: [key], attempt: a.n, text, permission: getSetting('permission') }, { quiet: true });
+      await api('POST', '/api/launch', { mode: 'board', project: t.project, keys: [key], attempt: a.n, text, permission: getSetting('permission'), model: startModel(getSetting('model')) }, { quiet: true });
       note(tr('Attempt {n} started — its terminal is in Claude now.').replace('{n}', a.n));
       if (state.drawerKey === key) renderBranchRow(t);
     } catch (e) { note(refusalLine(tr('No attempt'), e, tr)); start.disabled = false; }

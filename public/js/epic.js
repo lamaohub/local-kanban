@@ -5,6 +5,7 @@ import { fmtDate } from './sse.js';
 import { refusalLine, refusalText } from './unsaved.js';
 import { styledAlert, styledConfirm, styledPrompt } from './sidebar.js';
 import { getSetting } from './settings.js';
+import { startModel } from './chat-models.js';
 import { startEffort } from './launch-rules.js';
 import { automations } from './automations.js';
 import { batchProgress, epicBadge, refusedWord, runWords } from './epic-rules.js';
@@ -109,7 +110,7 @@ function runWordsForPage() {
   };
 }
 async function startBatch(key, b, force = false) {
-  const body = { words: runWordsForPage(), launch: { permission: getSetting('permission'), effort: startEffort(false, getSetting('effort'), getSetting('effortCheck')) || undefined }, ...(force ? { force: true } : {}) };
+  const body = { words: runWordsForPage(), launch: { permission: getSetting('permission'), effort: startEffort(false, getSetting('effort'), getSetting('effortCheck')) || undefined, model: startModel(getSetting('model')) }, ...(force ? { force: true } : {}) };
   try {
     const v = await api('POST', `/api/tasks/${seg(key)}/batches/${b.id}/run`, body, { quiet: true });
     await reloadEpic(key, v);

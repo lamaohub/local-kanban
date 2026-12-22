@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { limitsNone, limitsShown, limitsView } from '../public/js/limits-rules.js';
+import { MODELS, startModel } from '../public/js/chat-models.js';
 import { EFFORT_LABELS, EFFORTS, effortOf, launchShown } from '../public/js/launch-rules.js';
 
 const read = (rel) => readFileSync(new URL(`../public/js/${rel}`, import.meta.url), 'utf8');
@@ -64,7 +65,7 @@ test('Settings → Claude Code has the switches above Starting tasks, each showi
   const els = {};
   const box = {
     tr: (s) => s, esc: (s) => String(s), $: (id) => (els[id] ||= { onclick: null }), buildSelect: () => {},
-    loadLaunchOptions: async () => ({}), pickedSetting: () => null, launchShown, EFFORT_LABELS, EFFORTS, effortOf,
+    loadLaunchOptions: async () => ({}), pickedSetting: () => null, launchShown, EFFORT_LABELS, EFFORTS, effortOf, MODELS, startModel,
     getSetting: (k) => (saved.has(k) ? saved.get(k) : undefined),
     setSetting: (k, v) => saved.set(k, v),
     // what the setting says at the moment of the repaint: it has to be written first

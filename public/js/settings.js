@@ -11,6 +11,7 @@ import { confirmDiscard, loadProjects, popLayer, pushLayer, renderSidebar, selec
 import { SHORT_MONTHS, SOUND_LIB, STATUS_LABELS, audioCtx, lastMissedAt, lastSseAt, loadLaunchOptions, missedSounds, pageLoadedAt, playNamedSound, refresh, relTime, repaintUsage, titleOr, updateSoundBadge } from './sse.js';
 import { changeLines, folderFrom, hooksButtons, hooksRefusal, setupView } from './claude-setup-rules.js';
 import { loadLimits, renderLimits } from './limits.js';
+import { MODELS, startModel } from './chat-models.js';
 import { EFFORT_LABELS, EFFORTS, effortOf, launchShown } from './launch-rules.js';
 import { errorLine, refusalLine, refusalText } from './unsaved.js';
 import { openOnboarding } from './onboarding.js';
@@ -98,7 +99,7 @@ function wireCallSettings(body) {
   }).catch(() => { if ($('voice-state')) $('voice-state').textContent = tr('the board did not say whether the neural voice is there'); });
 }
 
-const SETTINGS_DEFAULTS = { sound: true, soundReview: 'ding', soundDone: 'click', startScreen: 'dashboard', dashRange: 'week', theme: 'light', keepDrawer: false, notifyReview: false, compactCards: false, linkLines: true, keymap: {}, launch: 'board', glyphs: true, permission: 'auto', effort: '', effortCheck: '', showUsage: true, showLimits: true, chatView: 'terminal', editor: 'vscode', showHealth: false, voiceCall: false, callVoice: 'xenia' };
+const SETTINGS_DEFAULTS = { sound: true, soundReview: 'ding', soundDone: 'click', startScreen: 'dashboard', dashRange: 'week', theme: 'light', keepDrawer: false, notifyReview: false, compactCards: false, linkLines: true, keymap: {}, launch: 'board', glyphs: true, permission: 'auto', model: '', effort: '', effortCheck: '', showUsage: true, showLimits: true, chatView: 'terminal', editor: 'vscode', showHealth: false, voiceCall: false, callVoice: 'xenia' };
 export function getSetting(k) {
   const v = localStore.getItem('kb.set.' + k);
   const d = Object.hasOwn(PHONE_DEFAULTS, k) && onPhone() ? PHONE_DEFAULTS[k] : SETTINGS_DEFAULTS[k];
@@ -1016,6 +1017,7 @@ async function renderClaudeSection(body) {
     + `<div class="sk-group-h">${tr('Starting tasks')}</div>`
     + `<div class="set-row"><span class="set-lab">${tr('How ▶ starts Claude')}<small>${tr('what ▶ on To do and on a card does')}</small></span><div class="kbsel set-sel" id="sel-launch"></div></div>`
     + `<div class="set-row"><span class="set-lab">${tr('Claude inside the board may')}<small>${tr('what it does without asking you')}</small></span><div class="kbsel set-sel" id="sel-permission"></div></div>`
+    + `<div class="set-row"><span class="set-lab">${tr('Which model Claude works on')}<small>${tr('inside the board and in Terminal; the model of a launch profile wins')}</small></span><div class="kbsel set-sel" id="sel-model"></div></div>`
     + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks')}<small>${tr('inside the board and in Terminal; the Claude app keeps its own')}</small></span><div class="kbsel set-sel" id="sel-effort"></div></div>`
     + `<div class="set-row"><span class="set-lab">${tr('How hard Claude thinks on a check')}<small>${tr('a check of the tasks in Review (Claude review)')}</small></span><div class="kbsel set-sel" id="sel-effort-check"></div></div>`
     + `<div class="sk-group-h">${tr('Launch profiles')}</div>`
@@ -1027,6 +1029,7 @@ async function renderClaudeSection(body) {
   const avail = await loadLaunchOptions();
   if (!$('sel-launch')) return; // the window was closed meanwhile
   buildSelect($('sel-launch'), { value: launchShown(pickedSetting('launch'), avail), options: [{ value: 'auto', label: tr('Automatically') }, { value: 'board', label: tr('Inside the board — at once, no windows') }, { value: 'desktop', label: tr('In the Claude app') }, { value: 'terminal', label: tr('In Terminal') }, { value: 'copy', label: tr('Only copy the prompt') }], onChange: (v) => setSetting('launch', v) });
+  buildSelect($('sel-model'), { value: startModel(getSetting('model')) || '', options: [{ value: '', label: tr('As in the settings of Claude Code') }, ...MODELS.map((m) => ({ value: m.id, label: m.label }))], onChange: (v) => setSetting('model', v) });
   buildSelect($('sel-effort'), { value: effortOf(getSetting('effort')) || '', options: [{ value: '', label: tr('As in the settings of Claude Code') }, ...EFFORTS.map((v) => ({ value: v, label: tr(EFFORT_LABELS[v]) }))], onChange: (v) => setSetting('effort', v) });
   buildSelect($('sel-effort-check'), { value: effortOf(getSetting('effortCheck')) || '', options: [{ value: '', label: tr('As for every task') }, ...EFFORTS.map((v) => ({ value: v, label: tr(EFFORT_LABELS[v]) }))], onChange: (v) => setSetting('effortCheck', v) });
   buildSelect($('sel-permission'), { value: getSetting('permission'), options: [{ value: 'auto', label: tr('Auto — decides what is safe') }, { value: 'acceptEdits', label: tr('Edit files, ask about commands') }, { value: 'manual', label: tr('Ask about everything but the board commands') }, { value: 'plan', label: tr('Only make a plan') }], onChange: (v) => setSetting('permission', v) });

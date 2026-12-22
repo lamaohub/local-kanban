@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { MODELS, startModel } from '../public/js/chat-models.js';
 import { EFFORT_LABELS, EFFORTS, effortOf, launchShown } from '../public/js/launch-rules.js';
 
 const src = readFileSync(new URL('../public/js/settings.js', import.meta.url), 'utf8');
@@ -53,7 +54,7 @@ test('the section opens on its rows: no paragraph and no legend of the marks ove
   const body = { innerHTML: '', querySelector: () => ({ checked: false, onchange: null }) };
   const page = {
     tr: (s) => s, esc: (s) => String(s), $: (id) => (els[id] ||= { onclick: null }), buildSelect: () => {},
-    loadLaunchOptions: async () => ({}), pickedSetting: () => null, launchShown, EFFORT_LABELS, EFFORTS, effortOf,
+    loadLaunchOptions: async () => ({}), pickedSetting: () => null, launchShown, EFFORT_LABELS, EFFORTS, effortOf, MODELS, startModel,
     getSetting: () => undefined, setSetting: () => {}, repaintUsage: () => {}, renderLimits: () => {}, loadClaude: async () => {},
     automations: () => ({ on: false, rules: [] }), applyAutomations: () => {},
     EDITORS: { vscode: 'VS Code' }, repaintProjectLinks: () => {}, renderProfiles: () => {},

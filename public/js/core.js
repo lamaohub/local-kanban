@@ -1543,6 +1543,8 @@ const I18N_RU = {
   'Edit files, ask about commands': 'Править файлы, о командах спрашивать',
   'Ask about everything but the board commands': 'Спрашивать обо всём, кроме команд доски',
   'Only make a plan': 'Только составить план',
+  'Which model Claude works on': 'На какой модели работает Claude',
+  'inside the board and in Terminal; the model of a launch profile wins': 'внутри доски и в Терминале; модель профиля запуска важнее',
   'How hard Claude thinks': 'Насколько Claude думает',
   'As in the settings of Claude Code': 'Как в настройках Claude Code',
   'How hard Claude thinks on a check': 'Насколько Claude думает на проверке',

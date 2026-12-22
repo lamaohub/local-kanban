@@ -89,6 +89,14 @@ export const EFFORT_VAR = 'CLAUDE_CODE_EFFORT_LEVEL';
 /** Check an effort level of a start; the error text for a 400, or null. */
 export const effortProblem = (effort) => (effort !== undefined && !EFFORT_LEVELS.includes(effort) ? `effort: one of ${EFFORT_LEVELS.join(', ')}` : null);
 
+export const MODEL_RE = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
+export const MODEL_WORDS = 'model: a model id (letters, digits, . _ : / - [ ], not starting with -)';
+/** Check the model of a start; the error text for a 400, or null. */
+export const modelProblem = (model) => (model !== undefined && (typeof model !== 'string' || !MODEL_RE.test(model)) ? MODEL_WORDS : null);
+/* A continued session keeps the model it was saved on (code.claude.com/docs/en/model-config, "Which model a resumed session
+   uses"); --model would move it to another one, and its whole conversation would be read anew, past the cache. */
+export const RESUME_MODEL = 'model: only for a new start — a continued session keeps the model it worked on';
+
 /* The prompt is the last word of Claude Code's command line, and a prompt starting with "-" was read as an option of
    its own: "- fix the test" ended in «unknown option», and a prompt that IS an option (`--dangerously-skip-permissions`)
    would have turned it on. Claude Code's parser (commander) takes everything after "--" as arguments — so the prompt goes
@@ -142,10 +150,12 @@ export function keysProblem(keys) {
 }
 
 /** Check a launch request; returns the error text for a 400, or null. */
-export function launchProblem({ mode, text, resume, host, keys, effort }) {
+export function launchProblem({ mode, text, resume, host, keys, effort, model }) {
   if (mode !== 'desktop' && mode !== 'terminal') return 'mode: board, desktop or terminal';
   if (effort !== undefined && mode === 'desktop') return 'effort: the Claude app takes no effort level from its link';
-  const level = effortProblem(effort);
+  if (model !== undefined && mode === 'desktop') return 'model: the Claude app takes no model from its link';
+  if (model !== undefined && resume !== undefined) return RESUME_MODEL;
+  const level = effortProblem(effort) || modelProblem(model);
   if (level) return level;
   if (keys !== undefined && (resume !== undefined || host !== undefined)) return 'keys: only with a prompt — a session is opened as it is';
   const bad = keysProblem(keys);

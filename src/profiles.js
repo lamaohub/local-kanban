@@ -3,12 +3,11 @@ import { readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileS
 import { join } from 'node:path';
 import { db, DATA_DIR, kvGet, kvSet } from './db.js';
 import { claudeConfigFile, claudeDir } from './config.js';
-import { EFFORT_LEVELS, EFFORT_VAR } from './launch.js';
+import { EFFORT_LEVELS, EFFORT_VAR, MODEL_RE, MODEL_WORDS } from './launch.js';
 
 export const PROFILES_MAX = 30;
 export const ENV_MAX = 30;
 const NAME_RE = /^[^\p{Cc}\u2028\u2029]{1,40}$/u;
-const MODEL_RE = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
 const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const ENV_REFUSED = /^(KB_\w*|PATH|HOME|SHELL|USER|LANG|LC_\w+|TERM|TMUX\w*|CLAUDE_CODE_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SIMPLE|CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN|CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION)$/;
 const ENV_LOADER = /^(LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_\w+|NODE_OPTIONS|BASH_ENV|ENV)$/;
@@ -29,6 +28,8 @@ export const shown = (p) => p && ({ id: p.id, name: p.name, model: p.model || ''
 export const ARTIFACT_VAR = 'CLAUDE_CODE_DISABLE_ARTIFACT';
 export const artifactsOf = (p) => !(p && Object.hasOwn(parse(p.env), ARTIFACT_VAR));
 export const thirdParty = (p) => Boolean(p && Object.hasOwn(parse(p.env), 'ANTHROPIC_BASE_URL'));
+const OWN_MODELS = /^(ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|ANTHROPIC_DEFAULT_MODEL|CLAUDE_CODE_USE_\w+)$/;
+export const modelFor = (profile, picked) => profile?.model || (profile && Object.keys(parse(profile.env)).some((k) => OWN_MODELS.test(k)) ? null : picked) || null;
 export const profileById = (id) => (Number.isInteger(id) ? db.prepare('SELECT * FROM launch_profiles WHERE id = ?').get(id) : null) || null;
 export const listProfiles = () => db.prepare('SELECT * FROM launch_profiles ORDER BY name COLLATE NOCASE, id').all().map(shown);
 
@@ -42,7 +43,7 @@ export function profileInput(body, was = null) {
   if (b.model !== undefined && b.model !== null && typeof b.model !== 'string') return { error: 'model: a model id', field: 'model' };
   if (b.effort !== undefined && b.effort !== null && typeof b.effort !== 'string') return { error: `effort: one of ${EFFORT_LEVELS.join(', ')}`, field: 'effort' };
   const model = b.model === undefined ? (was?.model || '') : String(b.model ?? '').trim();
-  if (model && !MODEL_RE.test(model)) return { error: 'model: a model id (letters, digits, . _ : / - [ ], not starting with -)', field: 'model' };
+  if (model && !MODEL_RE.test(model)) return { error: MODEL_WORDS, field: 'model' };
   const effort = b.effort === undefined ? (was?.effort || '') : String(b.effort ?? '');
   if (effort && !EFFORT_LEVELS.includes(effort)) return { error: `effort: one of ${EFFORT_LEVELS.join(', ')}`, field: 'effort' };
   let env = parse(was?.env);

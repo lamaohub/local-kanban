@@ -3,6 +3,7 @@ import { $, AUTO, api, esc, ic, state, tr } from './core.js';
 import { buildSelect } from './board.js';
 import { keepFocus } from './now.js';
 import { openDrawer } from './drawer.js';
+import { startModel } from './chat-models.js';
 import { startEffort } from './launch-rules.js';
 import { checkWords } from './review.js';
 import { getSetting, openSettingsModal } from './settings.js';
@@ -256,7 +257,7 @@ async function addRule(btn) {
   const repeat = check && $('auto-repeat').checked;
   const fix = repeat && $('auto-fix').checked;
   const plan = { at: $('auto-at').value, day: formDay === 'every' ? null : Number(formDay) };
-  const launch = { permission: getSetting('permission'), effort: startEffort(formKind === 'schedule-check' || check, getSetting('effort'), getSetting('effortCheck')) || undefined };
+  const launch = { permission: getSetting('permission'), effort: startEffort(formKind === 'schedule-check' || check, getSetting('effort'), getSetting('effortCheck')) || undefined, model: startModel(getSetting('model')) };
   const wordsFor = (project) => {
     if (formKind === 'todo-queue') { const w = checkWords(); return { run: w.run, doTask: w.doTask }; }
     if (formKind === 'schedule-groom') return { run: checkWords().run, groom: `${tr('Groom the backlog of')} ${project} ${tr('(grooming mode):')}` };

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { availableParallelism, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { claudeCli, claudeRunnable, EFFORT_VAR, effortProblem, keysProblem, onPath, promptArgs } from './launch.js';
+import { claudeCli, claudeRunnable, EFFORT_VAR, effortProblem, keysProblem, modelProblem, onPath, promptArgs, RESUME_MODEL } from './launch.js';
 import { SESSION_ID_RE } from './claude-sessions.js';
 import { db, logError } from './db.js';
 import { claudeConfigFile, DATA_DIR, PORT, tmuxSocket } from './config.js';
@@ -15,7 +15,7 @@ import { isCheck } from './review-check.js';
 import { clearKeys, inField, promptBox, tallBox, undim } from './prompt-box.js';
 import { HOOK_TIMEOUT_S, hookCommand, isOurs } from './claude-hooks.js';
 import { boardKb, readSettings } from './claude-settings.js';
-import { mcpArgs, settingsFile } from './profiles.js';
+import { mcpArgs, modelFor, settingsFile } from './profiles.js';
 import { USER_VARS } from './user-env.js';
 
 /** Permission modes the board offers for a background start; never one that skips the checks. */
@@ -129,7 +129,7 @@ export function folderTrusted(folder) {
 }
 
 /** Check a request to start Claude inside the board; returns the error text for a 400, or null. */
-export function boardProblem({ keys, permission, resume, host, effort, text }) {
+export function boardProblem({ keys, permission, resume, host, effort, model, text }) {
   if (host !== undefined) return 'board: starts new work; a running session is answered from its card';
   if (resume !== undefined && (typeof resume !== 'string' || !SESSION_ID_RE.test(resume) || text !== undefined)) {
     return 'resume: the id of a board session of these tasks, without a prompt';
@@ -137,7 +137,8 @@ export function boardProblem({ keys, permission, resume, host, effort, text }) {
   const bad = keysProblem(keys);
   if (bad) return bad;
   if (permission !== undefined && !PERMISSION_MODES.includes(permission)) return `permission: one of ${PERMISSION_MODES.join(', ')}`;
-  return effortProblem(effort);
+  if (model !== undefined && resume !== undefined) return RESUME_MODEL;
+  return effortProblem(effort) || modelProblem(model);
 }
 
 export const NO_SUGGESTIONS = 'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false';
@@ -172,12 +173,13 @@ export function writeAskHook(port, text) {
 }
 
 export const SERVER_START = [['start-server'], ['set-option', '-s', 'exit-empty', 'off']];
-export function phantomSpec({ sid, name, text, folder, permission = 'auto', port, allow = [], effort, read, resume = false, profile = null, home = null }) {
+export function phantomSpec({ sid, name, text, folder, permission = 'auto', port, allow = [], effort, model: picked, read, resume = false, profile = null, home = null }) {
   // of questions with it — as one settings file of the board (never on the command line: secrets)
   const lvl = profile?.effort || effort;
   const level = lvl ? ['-e', `${EFFORT_VAR}=${lvl}`] : [];
   const settings = profile ? ['--settings', settingsFile(profile, port, askHookSettings(port, read) || {})] : askHook(port, read);
-  const model = profile?.model ? ['--model', profile.model] : [];
+  const id = modelFor(profile, picked);
+  const model = id ? ['--model', id] : [];
   const mcp = profile ? mcpArgs(profile, port, [folder, home]) : [];
   return {
     cmd: tmuxBin(),

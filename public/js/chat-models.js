@@ -21,5 +21,7 @@ export function modelLabel(id) {
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`;
 }
 
+export const startModel = (v) => (MODELS.some((m) => m.id === v) ? v : undefined);
+
 /** Whether the transcript's model is the one picked. */
 export const sameModel = (a, b) => Boolean(a) && base(a) === base(b);

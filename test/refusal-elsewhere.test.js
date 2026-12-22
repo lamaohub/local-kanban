@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import Fastify from 'fastify';
+import { startModel } from '../public/js/chat-models.js';
 import { boardOnly, effortOf, startEffort, checksOnly } from '../public/js/launch-rules.js';
 import { canRetry, changedFields, createCommentKeys, createRefusedTyped, createTurns, createUnsentEdits, errorLine, refusalLine, refusalText, refusedFields } from '../public/js/unsaved.js';
 
@@ -373,7 +374,7 @@ test('▶ on a deleted task: the right words, and the card and its ghost go', as
     placeLabelPicker() {}, // where the palette stands is measured in a browser
     tr, refusalLine, refusalText, state: { drawerKey: 'VV-1' },
     styledAlert: (m) => calls.alerts.push(m), flashButton: () => {}, openTerminalOf: () => {}, copyText: async () => true,
-    askProjectFolder: async () => false, getSetting: () => 'board', pickedSetting: () => 'board', boardOnly, effortOf, startEffort, checksOnly, launchMode: async () => 'board', manualRefusal: () => ({}),
+    askProjectFolder: async () => false, getSetting: () => 'board', pickedSetting: () => 'board', boardOnly, effortOf, startEffort, startModel, checksOnly, launchMode: async () => 'board', manualRefusal: () => ({}),
     closeDrawer: () => { calls.closed++; box.state.drawerKey = null; }, refresh: () => { calls.refreshed++; },
     failure: null, api: async () => { throw box.failure; },
   };
