@@ -191,6 +191,13 @@ test('a hook whose node or kb is gone keeps quiet, and kb takes the shell\'s pla
   assert.deepEqual([moved.action, moved.older], ['update', undefined], 'a kb that moved is called only older');
 });
 
+test('the card and kb wait as long as the hook may: a day, each a minute short of the next', async () => {
+  const { HOOK_WAIT_MS } = await import('../src/claude-hooks.js');
+  const { ASK_LIFETIME_MS } = await import('../src/claude-asks.js');
+  assert.equal(HOOK_WAIT_MS, HOOK_TIMEOUT_S * 1000 - 60_000, 'kb gives the question up long before Claude Code stops the hook');
+  assert.equal(ASK_LIFETIME_MS, HOOK_WAIT_MS - 60_000, 'the card drops the question while its hook still waits');
+});
+
 // with half an hour. Connecting again gives the entry a day; one that differs only in its timeout is older, not moved.
 test('a hook connected with half an hour is brought up to a day, and called only older', () => {
   assert.ok(HOOK_TIMEOUT_S >= 12 * 3600, 'a question still goes back to the terminal before the person is back');

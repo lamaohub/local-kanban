@@ -46,7 +46,7 @@ test('a launch profile that settles the model keeps its word, any other takes th
   assert.equal(P.modelFor(null, 'claude-opus-5-6'), 'claude-opus-5-6');
   assert.equal(P.modelFor(p(''), 'claude-opus-5-6'), 'claude-opus-5-6', 'a profile of servers only lost the picked model');
   assert.equal(P.modelFor(p('claude-haiku-5-5'), 'claude-opus-5-6'), 'claude-haiku-5-5');
-  for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'CLAUDE_CODE_USE_BEDROCK']) assert.equal(P.modelFor(p('', { [k]: 'x' }), 'claude-opus-5-6'), null, k);
+  for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_USE_BEDROCK']) assert.equal(P.modelFor(p('', { [k]: 'x' }), 'claude-opus-5-6'), null, k);
   assert.equal(P.modelFor(null, undefined), null);
 });
 

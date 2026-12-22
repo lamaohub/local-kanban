@@ -8,6 +8,13 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.49]
+
+### Fixed
+
+- **A question of Claude lives through any number of restarts of the board.** It was handed in again five times at most, while a question waits for its answer a day: a day with more restarts left it to the terminal.
+- **The fast mode of Opus 5.6 has a price**, as Anthropic's price page now lists it; such work showed no price.
+
 ## [2.0.0-beta.48]
 
 ### Added

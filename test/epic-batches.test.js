@@ -243,7 +243,7 @@ test('a run: portion after portion as the last goes out of work, the next batch 
   const epic = { id: (await card(F)).id, key: F };
   const [one, two] = (await view(F)).batches.map((b) => b.id);
   const words = { run: 'Run the kanban skill', doTask: 'Do the tasks', epic: 'Batch {n} of {key}' };
-  let r = await run.runBatch(fake, epic, one, { words, launch: { permission: 'acceptEdits' } });
+  let r = await run.runBatch(fake, epic, one, { words, launch: { permission: 'acceptEdits', model: 'claude-opus-5-6' } });
   assert.equal(r.code, 200);
   assert.deepEqual(calls.at(-1).keys, [k[0], k[1]]);
   assert.equal(calls.at(-1).mode, 'board');
@@ -261,6 +261,7 @@ test('a run: portion after portion as the last goes out of work, the next batch 
   await status(k[1], 'doing'); await status(k[1], 'review');
   await run.tickEpics(fake);
   assert.deepEqual(calls.at(-1).keys, [k[2]], 'the next portion — the rest of the batch');
+  assert.deepEqual(calls.map((c) => c.model), ['claude-opus-5-6', 'claude-opus-5-6'], 'a portion of the batch started without the picked model');
   await status(k[2], 'doing'); await status(k[2], 'review');
   await run.tickEpics(fake);
   assert.equal(calls.length, 2);

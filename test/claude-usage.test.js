@@ -917,10 +917,10 @@ test('Mythos 5.2 is priced in the fast mode too; the picker offers Fable 5.2, a 
   assert.ok(usage.priceOf(fable.id), 'the picker offers a model with no price');
 });
 
-test('every model of the picker has a price; Opus 5.6 is priced as Opus 5.5, with no fast mode', async () => {
+test('every model of the picker has a price; Opus 5.6 is priced as Opus 5.5, the fast mode too', async () => {
   const { MODELS } = await import('../public/js/chat-models.js');
   for (const m of MODELS) assert.ok(usage.priceOf(m.id), `${m.id}: the picker offers a model with no price`);
-  assert.deepEqual(usage.priceOf('claude-opus-5-6'), { input: 4, output: 20, read: 0.2, context: 1_000_000 });
+  assert.deepEqual(usage.priceOf('claude-opus-5-6'), { input: 4, output: 20, read: 0.2, fast: { input: 8, output: 40 }, context: 1_000_000 });
   assert.deepEqual(usage.priceOf('claude-sonnet-5-6-20261221'), { input: 2, output: 10, read: 0.1, context: 1_000_000 });
 });
 

@@ -598,6 +598,21 @@ test('kb hands the request in again to a board restarted while it waited, and th
   } finally { run.child.kill(); asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 }); }
 });
 
+test('a question lives through more restarts than a day of releases has', { timeout: 30000 }, async () => {
+  asksMod.resetAsks();
+  asksMod.setAskTimings({ hold: 300, early: 0 });
+  const run = hook(request({ tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS } }));
+  try {
+    let a = await until(() => asksMod.pendingAsks()[0]);
+    for (let i = 1; i <= 8; i++) {
+      const again = nextEvent('ask.created', (d) => d.id !== a.id, 5000);
+      asksMod.resetAsks({ restarted: true });
+      a = await again.catch(() => assert.fail(`restart ${i} lost the question`));
+    }
+    assert.equal(run.child.exitCode, null);
+  } finally { run.child.kill(); asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 }); }
+});
+
 test('kb waits through the seconds the board is down, then hands the request in to the board that came back', { timeout: 30000 }, async () => {
   const http = await import('node:http');
   asksMod.resetAsks();
@@ -635,6 +650,31 @@ test('kb waits through the seconds the board is down, then hands the request in 
     door.close();
     asksMod.setAskTimings({ hold: 300, gone: 400, early: 0 });
   }
+});
+
+test('two short absences of the board far apart are two, not one long one', { timeout: 20000 }, async () => {
+  const http = await import('node:http');
+  let down = false; let looks = 0;
+  const board = http.createServer((req, res) => {
+    if (down) { req.socket.destroy(); return; }
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/asks') { res.end('{"id":"x"}'); return; }
+    looks++;
+    setTimeout(() => res.end('{"pending":true}'), 50);
+  });
+  const url = await new Promise((r) => board.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${board.address().port}`)));
+  const run = hook(request(), { KB_URL: url, KB_HOOK_BACK_MS: '2500' });
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await until(() => looks > 0);
+    down = true; await pause(300); down = false;
+    let was = looks; await until(() => looks > was);
+    await pause(2600); // the first absence is now further back than the hook waits for a board
+    down = true; await pause(300); down = false;
+    was = looks; await pause(1500);
+    assert.equal(run.child.exitCode, null, 'the hook gave up on the first miss of the second absence');
+    assert.ok(looks > was, 'the hook does not look at the board that is back');
+  } finally { run.child.kill(); board.closeAllConnections?.(); board.close(); }
 });
 
 test('a board older than the request that does not know it (forgotten, not restarted) is not handed it again', { timeout: 20000 }, async () => {

@@ -459,7 +459,8 @@ async function statusline() {
 const HOOK_POLL_MS = 40_000; // the board holds a poll for 25 s; a poll that takes longer is lost
 // KB_HOOK_BACK_MS: the tests' shorter wait for a board gone for good; it can only shorten HOOK_BOARD_BACK_MS
 const BOARD_BACK_MS = Math.min(Number(process.env.KB_HOOK_BACK_MS) || HOOK_BOARD_BACK_MS, HOOK_BOARD_BACK_MS);
-const HAND_IN_AGAIN = 5;
+// left the question to the terminal. The bound is only for a board that restarts without end.
+const HAND_IN_AGAIN = 200;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function hookPermission() {

@@ -57,6 +57,14 @@ after(async () => {
   for (const d of [tmp, folder]) if (d) rmSync(d, { recursive: true, force: true });
 });
 
+test('a rule keeps the permission, the effort and the model it is to start Claude with', async () => {
+  const launch = { permission: 'acceptEdits', effort: 'high', model: 'claude-opus-5-6' };
+  const r = await arm(project(), { launch });
+  assert.equal(r.statusCode, 201, r.body);
+  assert.deepEqual(JSON.parse(rule(r.json().id).launch), launch);
+  assert.equal((await arm(project(), { launch: { model: '-x' } })).statusCode, 400);
+});
+
 test('a rule is refused at the door when its body is not one, and a project holds one waiting rule', async () => {
   const slug = project();
   assert.equal((await inject('POST', '/api/automations', { project: slug })).statusCode, 400, 'no words');
