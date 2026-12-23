@@ -196,6 +196,8 @@ test('the card and kb wait as long as the hook may: a day, each a minute short o
   const { ASK_LIFETIME_MS } = await import('../src/claude-asks.js');
   assert.equal(HOOK_WAIT_MS, HOOK_TIMEOUT_S * 1000 - 60_000, 'kb gives the question up long before Claude Code stops the hook');
   assert.equal(ASK_LIFETIME_MS, HOOK_WAIT_MS - 60_000, 'the card drops the question while its hook still waits');
+  const kb = readFileSync(fileURLToPath(new URL('../bin/kb', import.meta.url)), 'utf8');
+  assert.match(kb, /const deadline = Date\.now\(\) \+ HOOK_WAIT_MS;/, 'kb waits for the answer by a time of its own');
 });
 
 // with half an hour. Connecting again gives the entry a day; one that differs only in its timeout is older, not moved.

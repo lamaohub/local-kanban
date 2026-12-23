@@ -8,6 +8,16 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.54]
+
+### Changed
+
+- **Health: _Fix_ is on every project with a CLAUDE.md of its own.** Within the norms it opens *Tidy up CLAUDE.md*: Claude corrects what is out of date, contradicts the rest or is a needless rule it once wrote for itself. The daily check still opens tasks only for files past a norm, and *Audit* now lists such self-made rules too.
+
+### Fixed
+
+- **No broken thumbnails in the chat.** A picture Claude looked at and then deleted is shown from the conversation itself, where Claude Code keeps it; one found nowhere leaves no empty frame.
+
 ## [2.0.0-beta.53]
 
 ### Added

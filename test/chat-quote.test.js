@@ -9,7 +9,7 @@ import vm from 'node:vm';
 const code = (f) => readFileSync(new URL(`../public/js/${f}`, import.meta.url), 'utf8').replace(/^import [\s\S]*?;$/gm, '').replace(/^export /gm, '');
 function load(more = {}) {
   const ctx = { ic: () => '', tr: (s) => `ru:${s}`, setTimeout: (fn) => { fn(); return 1; }, clearTimeout() {}, Date, Math, ...more };
-  vm.runInNewContext(`${code('chat-quote.js')}\nObject.assign(this, { asQuote, withQuote, cloudSpot, nearest, wireQuotes });`, ctx);
+  vm.runInNewContext(`${code('chat-quote.js')}\nObject.assign(this, { asQuote, withQuote, cloudSpot, keepSelection, nearest, wireQuotes });`, ctx);
   return ctx;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x)); // an object of another realm
@@ -154,4 +154,57 @@ test('chat.js: only a chat on screen that takes messages can be quoted, and the 
   const drawn = paint.lastIndexOf('log.innerHTML = ');
   assert.ok(keep > 0 && keep < paint.indexOf('if (!d.session)'), 'the selection is read after the chat is drawn anew');
   assert.ok(paint.indexOf('reselect?.()') > drawn, 'the selection is put back before the chat is drawn');
+});
+
+/** A chat of turns `[at, words]`, drawn anew by `draw`, and the selection of the page over it. */
+function chatPage() {
+  let nodes = [];
+  const all = () => nodes.map((n) => n.data).join('');
+  const startOf = (x) => { let at = 0; for (const n of nodes) { if (n === x || n.parentElement === x) return at; at += n.data.length; } return 0; };
+  const log = { nodeType: 1, contains: (n) => nodes.includes(n), get textContent() { return all(); }, querySelectorAll: () => nodes.map((n) => n.parentElement) };
+  const draw = (turns) => {
+    nodes = turns.map(([at, data]) => { const turn = { nodeType: 1, dataset: { at }, closest: () => turn }; return { nodeType: 3, data, parentElement: turn }; });
+  };
+  const sel = {
+    rangeCount: 1, put: null,
+    get isCollapsed() { return !nodes.includes(this.anchorNode); }, // the page drops a selection whose words it draws over
+    getRangeAt() { return this.range; },
+    setBaseAndExtent(a, ao, f, fo) { this.put = [a.parentElement.dataset.at, ao, f.parentElement.dataset.at, fo]; },
+  };
+  const doc = {
+    getSelection: () => sel,
+    createRange: () => { let from; let to; return { setStart(n, o) { from = startOf(n) + o; }, setEnd(n, o) { to = startOf(n) + o; }, toString: () => all().slice(from, to) }; },
+    createTreeWalker: () => { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+  };
+  /** `words` of the turn `n` selected; `back` — from their end up. */
+  const select = (n, words, back = false) => {
+    const node = nodes[n];
+    const a = node.data.indexOf(words);
+    const b = a + words.length;
+    sel.range = { startContainer: node, startOffset: a, endContainer: node, endOffset: b, toString: () => words };
+    [sel.anchorNode, sel.anchorOffset] = [node, back ? b : a];
+  };
+  return { log, doc, sel, draw, select, keep: () => load().keepSelection(log, doc) };
+}
+
+test('a chat drawn anew keeps the selected words selected: in their own turn, in the direction they were selected', () => {
+  for (const [back, want] of [[false, ['2', 4, '2', 13]], [true, ['2', 13, '2', 4]]]) {
+    const p = chatPage();
+    p.draw([['1', 'the same words. '], ['2', 'And the same words again.']]);
+    p.select(1, 'the same ', back);
+    const reselect = p.keep();
+    p.draw([['0', 'A step came above. '], ['1', 'the same words. '], ['2', 'And the same words again.']]);
+    reselect();
+    assert.deepEqual(plain(p.sel.put), want, back ? 'a selection made from its end up was turned round' : 'other words, or none, were selected');
+  }
+});
+
+test('the turn of the selected words is gone: nothing else is selected in their place', () => {
+  const p = chatPage();
+  p.draw([['1', 'the same words. '], ['2', 'And the same words again.']]);
+  p.select(1, 'the same ');
+  const reselect = p.keep();
+  p.draw([['1', 'the same words. ']]);
+  reselect();
+  assert.equal(p.sel.put, null, 'the same words of another turn were selected');
 });

@@ -81,3 +81,12 @@ test('the page: a click and Enter ask for the path; a selection and a path insid
   d.fire('click', '~/e/');
   assert.deepEqual(sent.map((x) => x.path), ['~/a/', '~/b/']);
 });
+
+test('a path that did not open is said, not swallowed', async () => {
+  const d = makeDoc();
+  const { said, wirePaths } = await d.load({ refuse: new Error('no such folder') });
+  wirePaths(d);
+  d.fire('click', '~/gone/');
+  await new Promise((r) => { setImmediate(r); });
+  assert.deepEqual(said, ['Could not open the path: no such folder']);
+});

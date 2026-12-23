@@ -107,6 +107,8 @@ test('a checklist written in the description counts once a box of it is ticked (
   const desc = (description) => app.inject({ method: 'PATCH', url: '/api/tasks/NW-3', payload: { description } });
   await desc('- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d');
   assert.deepEqual(await pct(), [25, 0, 0], 'boxes nobody ticks held the task at 0% instead of its stage');
+  await desc('- [ ] a\n- [ ] b\n```\n- [x] an example\n```');
+  assert.deepEqual(await pct(), [25, 0, 0], 'a ticked box of an example held the task at 0%');
   await desc('- [x] a\n- [x] b\n- [X] c\n- [ ] d');
   assert.deepEqual(await pct(), [75, 4, 3]);
   await desc('');

@@ -155,16 +155,34 @@ test('presses at once open one task: of twenty, the rest take the one the first 
   }
 });
 
-test('a CLAUDE.md within the norms opens nothing — the API too; a long one and a heavy one do', async () => {
+test('a CLAUDE.md within the norms opens «Tidy up», past a norm — «Shrink»; an open fix is taken, whatever it was opened for', async () => {
   const small = join(tmp, 'work', 'small');
   mkdirSync(small, { recursive: true });
   writeFileSync(join(small, 'CLAUDE.md'), 'two\nlines\n');
   db.prepare("INSERT INTO projects (slug, prefix, name, path, next_task_no) VALUES ('sm','SM','Small',?,1)").run(small);
+  const { healthView } = await import('../src/health.js');
+  const view = await healthView([{ slug: 'sm', name: 'Small', path: small }]);
+  assert.deepEqual([health.heavyProjects(view), health.cutProjects(view)], [[], []], 'the daily walk opens a task for a file within the norms');
+  const move = (key, status) => db.prepare("UPDATE tasks SET status = ? WHERE project_id = (SELECT id FROM projects WHERE slug = 'sm') AND task_no = ?").run(status, Number(key.split('-')[1]));
   const r = await fix('sm');
-  assert.deepEqual([r.statusCode, r.json().reason], [409, 'within-norm'], r.body);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.slug = 'sm'").get().n, 0);
+  const tidy = r.json();
+  assert.deepEqual([r.statusCode, tidy.created], [200, true], r.body);
+  assert.match(task(tidy.key).title, /^(Tidy up CLAUDE\.md|Навести порядок в CLAUDE\.md)$/);
+  assert.match(task(tidy.key).description, /https:\/\/code\.claude\.com\/docs\/en\/memory[^]*git blame/, 'the task does not say how to tell whose a rule is');
+  assert.doesNotMatch(task(tidy.key).description, /undefined/);
+  assert.deepEqual((await fix('sm')).json(), { key: tidy.key, created: false }, 'a second press opened a second task');
+  assert.equal(health.openFixes().sm.key, tidy.key, 'the row does not show the task');
+  move(tidy.key, 'review');
+  const waits = await fix('sm');
+  assert.deepEqual([waits.statusCode, waits.json().reason, waits.json().kind, waits.json().key], [409, 'review', 'tidy', tidy.key]);
+  move(tidy.key, 'done');
   writeFileSync(join(small, 'CLAUDE.md'), 'x'.repeat(40001)); // heavy, one line
-  assert.equal((await fix('sm')).json().created, true, 'a heavy CLAUDE.md of one line is refused');
+  const heavy = (await fix('sm')).json();
+  assert.equal(heavy.created, true, 'a heavy CLAUDE.md of one line is refused');
+  assert.match(task(heavy.key).title, /^(Shrink CLAUDE\.md|Ужать CLAUDE\.md)$/);
+  // shrunk by hand since: the row still shows the open «Shrink», and the button starts it, not a second task beside it
+  writeFileSync(join(small, 'CLAUDE.md'), 'two\nlines\n');
+  assert.deepEqual((await fix('sm')).json(), { key: heavy.key, created: false });
 });
 
 test('every working status holds «Fix»: prep, doing, ready, deploy', async () => {
@@ -201,7 +219,7 @@ test('a subfolder whose name begins with two dots is inside the folder', () => {
   assert.equal(health.claudesAt('/a/proj', [{ cwd: '/a', alive: true, status: 'busy' }, { cwd: '/a/other', alive: true, status: 'busy' }]), 0);
 });
 
-test('the page shows «Fix» on a long CLAUDE.md and on a heavy one, not on one within the norms', async () => {
+test('the page shows «Fix» on every CLAUDE.md of its own — long, heavy, within the norms — and says which task it opens', async () => {
   const { readFileSync } = await import('node:fs');
   const vm = (await import('node:vm')).default;
   const rules = await import('../public/js/health-rules.js');
@@ -220,7 +238,8 @@ test('the page shows «Fix» on a long CLAUDE.md and on a heavy one, not on one 
   const row = (chars, lines) => box.row({ slug: 'x', name: 'X', main: { path: 'CLAUDE.md', chars, lines }, files: [], nested: [], chars, lines }, d);
   assert.match(row(5000, 250), /class="btn-ghost hl-fix"/, 'a long CLAUDE.md has no «Fix»');
   assert.match(row(40001, 10), /class="btn-ghost hl-fix"/, 'a heavy CLAUDE.md has no «Fix»');
-  assert.doesNotMatch(row(5000, 150), /hl-fix/, 'a CLAUDE.md within the norms has «Fix»');
+  assert.match(row(5000, 250), /«Shrink CLAUDE\.md»/);
+  assert.match(row(5000, 150), /class="btn-ghost hl-fix"[^>]*«Tidy up CLAUDE\.md»/, 'a CLAUDE.md within the norms has no «Fix», or it names another task');
   assert.doesNotMatch(box.row({ slug: 'x', name: 'X', main: null, files: [], nested: [], chars: 0, lines: 0 }, d), /hl-fix/);
   const onlyHere = { state: 'absent', branch: 'origin/main', work: { size: 1 }, others: [], others_n: 0 };
   assert.match(box.row({ slug: 'x', name: 'X', main: null, files: [], nested: [], chars: 0, lines: 0, review: onlyHere }, { ...d, review_limits: { files: 8, bytes: 150000 } }),

@@ -11,11 +11,10 @@ export const fixable = (main, norms) => ['heavy', 'long'].includes(fileState(mai
 
 /** The files of a project loaded on demand that Claude Code cuts to their start. Pure. */
 export const cutFiles = (p, norms) => (p?.nested || []).filter((f) => f.chars > norms.file_chars);
-/** What «Fix» of a project opens: 'shrink' — its own CLAUDE.md past a norm; else 'split' — files cut to their start; else
-    null. The server opens the same task (src/auto-health.js), so the button and the API never disagree. */
 export function fixKind(p, norms) {
   if (p?.main && fixable(p.main, norms)) return 'shrink';
-  return cutFiles(p, norms).length ? 'split' : null;
+  if (cutFiles(p, norms).length) return 'split';
+  return p?.main ? 'tidy' : null;
 }
 
 const FIX_WORK = new Set(['prep', 'doing', 'ready', 'deploy']);

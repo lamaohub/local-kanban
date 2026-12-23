@@ -187,15 +187,16 @@ export function shotOf(b) {
 /* Serving: a picture is not kept with the chat (tens of MB of base64) — the board keeps where in the file each line with
    pictures lies (uuid → offset, length), read on from where it stopped as the transcript grows, and reads just that line.
    One reading of a transcript at a time: a chat of ten pictures asks ten times at once. */
-const shotIndex = new Map(); // path → { size, at: Map(uuid → [offset, length]) }
+const shotIndex = new Map(); // path → { size, at: Map(uuid → [offset, length]), tools: Map(step id → uuid of the line of its result) }
 const SHOT_INDEX_MAX = 24;
 const indexing = new Map();
 const IMAGE_MARK = Buffer.from('"type":"image"');
 const UUID_MARK = Buffer.from('"uuid":"');
+const TOOL_MARK = Buffer.from('"tool_use_id":"');
 async function indexMore(path) {
   const st = await stat(path);
   let x = shotIndex.get(path);
-  if (!x || st.size < x.size) x = { size: 0, at: new Map() }; // rewritten — start over
+  if (!x || st.size < x.size) x = { size: 0, at: new Map(), tools: new Map() }; // rewritten — start over
   if (st.size > x.size) {
     const fh = await open(path, 'r');
     try {
@@ -211,7 +212,13 @@ async function indexMore(path) {
           if (line.includes(IMAGE_MARK)) {
             const u = line.indexOf(UUID_MARK);
             const uuid = u >= 0 ? line.toString('latin1', u + UUID_MARK.length, u + UUID_MARK.length + 36) : '';
-            if (SHOT_LINE_RE.test(uuid)) x.at.set(uuid, [start, line.length]);
+            if (SHOT_LINE_RE.test(uuid)) {
+              x.at.set(uuid, [start, line.length]);
+              for (let i = line.indexOf(TOOL_MARK); i >= 0; i = line.indexOf(TOOL_MARK, i + 1)) {
+                const id = line.toString('latin1', i + TOOL_MARK.length, i + TOOL_MARK.length + 101).split('"')[0];
+                x.tools.set(id, uuid);
+              }
+            }
           }
           start += line.length + 1;
           pending = [];
@@ -249,7 +256,10 @@ export function pictureBlocks(path, uuid, [at, length]) {
     const d = JSON.parse(buf.toString('utf8'));
     if (d?.uuid !== uuid) return null;
     const blocks = d.type === 'user' ? d.message?.content : d.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment.prompt : null;
-    return Array.isArray(blocks) ? blocks.filter((b) => b?.type === 'image') : null;
+    if (!Array.isArray(blocks)) return null;
+    const given = blocks.filter((b) => b?.type === 'tool_result' && Array.isArray(b.content))
+      .flatMap((b) => b.content.filter((x) => x?.type === 'image').map((x) => ({ ...x, step: b.tool_use_id })));
+    return [...blocks.filter((b) => b?.type === 'image'), ...given];
   })();
   lineBlocks.set(k, p);
   if (lineBlocks.size > SHOT_LINES) lineBlocks.delete(lineBlocks.keys().next().value);
@@ -271,6 +281,18 @@ export async function chatShot(path, ref) {
     const data = shot && Buffer.from(block.source.data, 'base64');
     return data && pictureKindOf(data.subarray(0, 12)) === shot.type ? { type: shot.type, data } : null;
   } catch { return null; } // the transcript moved or was cut under us: no picture, not a failure of the board
+}
+/** The picture a Read step gave Claude, from the transcript: {type, data}; null — not kept there, or no such step.
+    For a step chatPicture knows, once its file is gone. */
+export async function chatPictureKept(path, toolId) {
+  try {
+    const x = await indexOf(path);
+    const uuid = x.tools.get(toolId);
+    const where = uuid && x.at.get(uuid);
+    const block = where && (await pictureBlocks(path, uuid, where))?.find((b) => b.step === toolId);
+    const shot = shotOf(block);
+    return shot && { type: shot.type, data: Buffer.from(block.source.data, 'base64') };
+  } catch { return null; }
 }
 
 const QA_MAX = 600;

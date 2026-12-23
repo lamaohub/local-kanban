@@ -2,7 +2,7 @@
 import { resolveTask, taskAttachmentPaths } from './tasks.js';
 import { CHAT_COLS, REPLY_MAX, claudeAtPrompt, foreign, paceOnScreen, phantomResize, phantomScreen, phantomSend, otherBoardRefusal, taskTerminal, tmuxRefusal, watched } from '../phantom.js';
 import { SESSION_ID_RE, taskSessions, transcriptNow } from '../claude-sessions.js';
-import { DOC_MAX, PICTURE_MAX, PICTURE_TYPES, SHOT_RE, TURNS_DEFAULT, TURNS_MAX, chatDoc, chatHash, chatPicture, chatShot, isMarkdown, pictureKindOf, saidCommand, transcriptChat, watchChat } from '../chat-feed.js';
+import { DOC_MAX, PICTURE_MAX, PICTURE_TYPES, SHOT_RE, TURNS_DEFAULT, TURNS_MAX, chatDoc, chatHash, chatPicture, chatPictureKept, chatShot, isMarkdown, pictureKindOf, saidCommand, transcriptChat, watchChat } from '../chat-feed.js';
 import { createReadStream } from 'node:fs';
 import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { enqueue, enqueueFirst, markSaid, queued, saidLately, sendAgain, takeQueued, typing } from '../chat-queue.js';
@@ -177,7 +177,11 @@ export default async function chatRoutes(app) {
     // link «shot.png → /etc/passwd» that a Read had read was served whole, and so was a file put in its place after
     let real;
     let st;
-    try { real = await realpath(path); st = await stat(real); } catch { return reply.code(404).send({ error: 'the picture is no longer there' }); }
+    try { real = await realpath(path); st = await stat(real); } catch {
+      const kept = await chatPictureKept(s.transcript, req.params.toolId);
+      if (!kept) return reply.code(404).send({ error: 'the picture is no longer there' });
+      return reply.type(kept.type).header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, max-age=300').send(kept.data);
+    }
     if (!st.isFile()) return reply.code(404).send({ error: 'the picture is no longer there' });
     if (st.size > PICTURE_MAX) return reply.code(413).send({ error: 'the picture is too large to show' });
     const type = PICTURE_TYPES[real.split('.').pop().toLowerCase()];

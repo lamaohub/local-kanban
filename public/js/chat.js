@@ -207,7 +207,7 @@ function runHTML(steps, id, open, { working, now = null, pic = null }) {
     head = `<span class="chat-run-t">${esc(tr(one.tool === 'Write' ? 'Wrote' : 'Updated'))} <span class="chat-run-file" title="${esc(one.text)}">${esc(baseName(one.text))}</span></span>${sum}`;
   } else head = `<span class="chat-run-t">${esc(didWords(steps))}</span>${sum}`;
   // a picture Claude read shows at the line's end, as in the app, and opens whole on a click (not the fold: `data-pic`)
-  const seen = pic && steps.findLast((s) => s.pic);
+  const seen = pic && steps.findLast((s) => s.pic && pic(s.pic));
   const thumb = seen ? `<img class="chat-run-pic" data-pic="${esc(seen.pic)}" src="${esc(pic(seen.pic))}" alt="" title="${esc(tr('Open the picture'))}" loading="lazy" decoding="async">` : '';
   const wrote = steps.reduce((x, s) => x + (s.wrote || 0), 0);
   const ran = steps.reduce((x, s) => x + (s.running ? 0 : s.ms || 0), 0);
@@ -486,7 +486,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
   const fullWords = (on) => (on ? (inCard ? 'Back to the card' : 'Back to the column') : (inCard ? 'The task on the full screen' : 'The chat on the full screen'));
   const c = {
     key, asked: session, session: null, turns: TURNS_STEP, v: null, data: null, flight: null, again: false,
-    shown: true, stale: false, opened: new Set(), folding: new Set(), follow: true, refused: '', atEnd: true,
+    shown: true, stale: false, opened: new Set(), folding: new Set(), noPics: new Set(), follow: true, refused: '', atEnd: true,
   };
   const section = () => (scroller || box.closest?.('.col-full') ? null : box.closest?.('.now-view') || null);
   let place = null;
@@ -741,7 +741,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
       carryOpened(d.turns, c.opened);
       log.innerHTML = (d.earlier_n ? `<button type="button" class="tl-toggle chat-earlier"><span class="tl-toggle-label">${esc(tr('Show earlier'))} (${d.earlier_n})</span></button>` : '')
         + d.turns.map((t) => turnHTML(t, { opened: c.opened, working, asking: d.state === 'question', shot: (ref) => `/api/tasks/${seg(c.key)}/chat/image/${seg(ref)}?session=${encodeURIComponent(c.session)}`,
-          pic: (id) => `/api/tasks/${seg(c.key)}/chat/picture/${seg(id)}?session=${encodeURIComponent(c.session)}` })).join('')
+          pic: (id) => (c.noPics.has(id) ? null : `/api/tasks/${seg(c.key)}/chat/picture/${seg(id)}?session=${encodeURIComponent(c.session)}`) })).join('')
         + sending;
     }
     reselect?.();
@@ -759,6 +759,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
           return chatText(r.text);
         }, (e) => refusalLine('The file could not be opened', e, tr));
       });
+      log.querySelectorAll('.chat-run-pic').forEach((i) => { i.onerror = () => { c.noPics.add(i.dataset.pic); i.remove(); }; });
       log.querySelectorAll('[data-pic]').forEach((b) => {
         b.onclick = (e) => { e.stopPropagation(); openLightbox(`/api/tasks/${seg(c.key)}/chat/picture/${seg(b.dataset.pic)}?session=${encodeURIComponent(c.session)}`); };
       });

@@ -1907,6 +1907,7 @@ const I18N_RU = {
   'A cleanup of these stands is already open': 'Уборка этих стендов уже заведена',
   'Could not look at the stands': 'Не удалось посмотреть стенды',
   'Open the task «Shrink CLAUDE.md» and start Claude on it — only while nobody works in the folder of the project': 'Завести задачу «Ужать CLAUDE.md» и сразу запустить на ней Claude — только пока в папке проекта никто не работает',
+  'The size is within the norm. Open the task «Tidy up CLAUDE.md» and start Claude on it: it corrects what is out of date or contradicts the rest — only while nobody works in the folder of the project': 'Размер в норме. Завести задачу «Навести порядок в CLAUDE.md» и сразу запустить на ней Claude: он поправит устаревшее и противоречия — только пока в папке проекта никто не работает',
   'Claude works in the folder of this project — fix its CLAUDE.md once that work is over.': 'В папке этого проекта сейчас работает Claude — почини его CLAUDE.md, когда эта работа закончится.',
   'Tasks in work': 'Задачи в работе',
   'Claude sessions at work there': 'Сессий Claude работает там',

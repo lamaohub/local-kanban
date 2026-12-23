@@ -148,6 +148,10 @@ test('a run of steps says what Claude did: one change by its file and lines, kin
     /Finished a background task, started a background task</);
   const seen = going([step('shot.png', { tool: 'Read', pic: 'toolu_1' })]);
   assert.match(seen, /<img class="chat-run-pic" data-pic="toolu_1" src="\/pic\/toolu_1"/, 'the picture Claude read is not on its line, or does not open on a click');
+  const lost = (steps) => box.turnHTML({ at: 't', user: 'go', ms: null, open: true, items: [...steps, { kind: 'text', text: 'ok' }] }, { pic: (id) => (id === 'gone' ? null : `/pic/${id}`) });
+  const shot = (pic) => step('shot.png', { tool: 'Read', pic });
+  assert.doesNotMatch(lost([shot('gone')]), /<img/, 'a broken thumbnail');
+  assert.match(lost([shot('here'), shot('gone')]), /<img class="chat-run-pic" data-pic="here"/);
   assert.match(box.turnHTML({ at: 't', user: 'go', ms: null, open: true, items: [step('a & <b>')] }, { opened: new Set(['t|0']) }),
     /class="chat-unfold chat-runbox" data-of="t\|0"><div class="chat-step"[^]*a &amp; &lt;b&gt;/, 'an opened run does not show its steps in a frame, escaped');
 });

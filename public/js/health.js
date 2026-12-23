@@ -115,9 +115,10 @@ function projectHTML(p, d) {
   const start = `<span class="hl-start${total.over ? ' hl-heavy' : ''}" title="${esc(tr('Everything a session reads when it starts in this folder, with your own files'))}">`
     + `${esc(tr('at the start'))}: ${esc(num(total.chars))} ${esc(plural(total.chars, 'character', 'characters'))}</span>`;
   const kind = fixKind(p, norms);
-  const why = kind === 'split'
-    ? 'Open the task «Split the large instruction files» and start Claude on it — only while nobody works in the folder of the project'
-    : 'Open the task «Shrink CLAUDE.md» and start Claude on it — only while nobody works in the folder of the project';
+  const why = {
+    split: 'Open the task «Split the large instruction files» and start Claude on it — only while nobody works in the folder of the project',
+    tidy: 'The size is within the norm. Open the task «Tidy up CLAUDE.md» and start Claude on it: it corrects what is out of date or contradicts the rest — only while nobody works in the folder of the project',
+  }[kind] || 'Open the task «Shrink CLAUDE.md» and start Claude on it — only while nobody works in the folder of the project';
   const button = `<button type="button" class="btn-ghost hl-fix" data-slug="${esc(p.slug)}" title="${esc(tr(why))}">${esc(tr('Fix'))}</button>`;
   const fix = fixHTML(fixes[p.slug], kind ? button : '');
   const files = [...p.files, ...p.nested];

@@ -722,6 +722,35 @@ test('a picture of a step is a picture file by its bytes — not a link to anoth
   db.prepare('DELETE FROM task_sessions WHERE session_id = ?').run(SID4);
 });
 
+test('a picture Claude read and deleted is served as Claude saw it, from the transcript', async () => {
+  const GONE = 'abababab-7777-4777-8777-abababababab';
+  const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001', 'hex');
+  const jpg = Buffer.from('ffd8ffe000104a46494600010100000100010000', 'hex');
+  const page = Buffer.from('<html><script>alert(1)</script></html>');
+  const image = (type, data) => ({ type: 'image', source: { type: 'base64', media_type: type, data: data.toString('base64') } });
+  const seen = (s, uuid, ...results) => line({ type: 'user', uuid, timestamp: at(s), message: { content: results.map(([id, content]) => ({ type: 'tool_result', tool_use_id: id, content })) } });
+  const L = (n) => `abababab-0000-4000-8000-00000000000${n}`;
+  const read = (s, id, f) => call(s, id, 'Read', { file_path: join(tmp, 'cuts', f) }); // the folder is not there
+  writeFileSync(join(claude, 'projects', '-chat', `${GONE}.jsonl`), user(1, 'Look')
+    + read(2, 'g1', 'a.png') + read(3, 'g2', 'b.jpg') + seen(4, L(1), ['g1', [image('image/png', png)]], ['g2', [{ type: 'text', text: 'a photo' }, image('image/jpeg', jpg)]])
+    + read(5, 'g3', 'c.png') + seen(6, L(2), ['g3', [image('image/png', page)]])
+    + read(7, 'g4', 'd.png') + result(8, 'g4', 'an image')
+    + call(9, 'g5', 'Bash', { command: 'shot' }) + seen(10, L(3), ['g5', [image('image/png', png)]]));
+  const other = db.prepare('SELECT id FROM tasks WHERE task_no = 2').get().id;
+  db.prepare("INSERT INTO task_sessions (task_id, session_id, first_seen, last_seen) VALUES (?, ?, '2026-10-22 10:00:00', '2026-10-22 10:00:11')").run(other, GONE);
+  const get = (id) => app.inject({ method: 'GET', url: `/api/tasks/CH-2/chat/picture/${id}?session=${GONE}` });
+  const first = await get('g1');
+  assert.deepEqual([first.statusCode, first.headers['content-type'], first.headers['x-content-type-options']], [200, 'image/png', 'nosniff'], first.body);
+  assert.deepEqual(first.rawPayload, png);
+  const second = await get('g2');
+  assert.equal(second.headers['content-type'], 'image/jpeg', 'two results of one line: the other one\'s picture is served');
+  assert.deepEqual(second.rawPayload, jpg);
+  assert.equal((await get('g3')).statusCode, 404, 'a page under a picture\'s type is served');
+  assert.equal((await get('g4')).statusCode, 404, 'a picture kept nowhere');
+  assert.equal((await get('g5')).statusCode, 404, 'a step that read no picture file is served');
+  db.prepare('DELETE FROM task_sessions WHERE session_id = ?').run(GONE);
+});
+
 // in the line); the chat names it by the line and its place, the board serves it only from this task's session
 test('a picture the person sent shows in the chat: by its line and place, of this task, a picture by its bytes', async () => {
   const SID5 = '99999999-7777-4777-8777-999999999999';

@@ -168,6 +168,16 @@ test('a link taken off tells the epic: the last open task gone, the epic goes to
   if (r.task) await status(r.task.key, 'todo');
 });
 
+test('an epic none of whose tasks was ever accepted goes to Review by their hand-in alone', async () => {
+  const X = await add('An epic of two tasks');
+  const batch = (await req('POST', `/api/tasks/${X}/batches`, { title: 'b' })).json().batches[0].id;
+  const two = [await add('First of two'), await add('Second of two')];
+  for (const key of two) assert.equal((await req('POST', `/api/tasks/${X}/epic/place`, { key, batch })).statusCode, 200);
+  for (const key of two) { assert.equal((await card(X)).status, 'todo'); await status(key, 'doing'); await status(key, 'review'); }
+  assert.equal((await card(X)).status, 'review', 'only an accepted task counted as handed in since it was placed');
+  for (const key of [...two, X]) await status(key, 'cancelled');
+});
+
 test('a task accepted long ago, put into a batch, does not hand the epic in; one closed since it was placed does', async () => {
   const old = await add('Accepted long ago');
   await status(old, 'doing'); await status(old, 'review'); await status(old, 'done');
