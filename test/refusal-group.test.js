@@ -60,7 +60,7 @@ function page(answer) {
     api: async (m, url) => answer(url.split('/').pop()), refresh: async () => {}, styledAlert: (t) => said.push(t),
   };
   vm.createContext(box);
-  vm.runInContext(`${take('export function refusedManyText(').replace('export ', '')}\n${take('function sayRefusedMany(')}\n${take('async function multiPatchEach(')}
+  vm.runInContext(`${take('export function refusedManyText(').replace('export ', '')}\n${take('function sayRefusedMany(')}\n${take('async function refusedOf(')}\n${take('async function multiPatchEach(')}
 this.run = multiPatchEach; this.text = refusedManyText;`, box);
   return box;
 }
@@ -92,6 +92,7 @@ test('a drop the board refused says so, and a group drop says what of it did not
   assert.match(group, /catch \(e\) \{ failed\.push\(/, 'one refusal stopped the rest of the group');
   assert.match(group, /sayRefusedMany\('Not moved', failed\)/);
   assert.doesNotMatch(take('async function multiPatchEach('), /catch \{/, 'a refusal is swallowed again');
+  assert.doesNotMatch(take('export async function multiAction('), /catch \{/, 'a refusal of Delete, Duplicate or Link is swallowed again');
 });
 
 test('a message of several lines keeps them in the window', () => {
@@ -140,7 +141,7 @@ test('a group drop says the refusals of the page and of the board in one window'
     { id: 3, key: 'GR-3', status: 'todo', labels: [] }];
   const box = {
     tr, refusalText, state: { tasks }, dragGroupIds: [1, 2, 3], WORKING: new Set(['prep', 'doing', 'deploy']),
-    taskIsNoclaude: () => false, seg: (s) => s, columnComparator: () => () => 0, DEFAULT_SORT: 'pos', colSort: () => 'pos',
+    taskIsNoclaude: () => false, seg: (s) => s, dropPositions: () => new Map(), DEFAULT_SORT: 'pos', colSort: () => 'pos',
     dropPh: { remove() {} }, dropSends: false, clearSelection() {}, refresh: async () => {}, styledAlert: (t) => said.push(t),
     plural: (n, a, b) => (n === 1 ? a : b),
     api: async (m, url) => { if (url.endsWith('/3')) throw STRAIGHT; return {}; },
@@ -184,7 +185,7 @@ test('a single drop: a quiet PATCH, a refusal said as «Not moved», no connecti
   const tasks = [{ id: 1, key: 'GR-1', status: 'todo', labels: [], position: 1 }];
   const box = {
     tr, refusalText, state: { tasks }, dragGroupIds: null, WORKING: new Set(['prep', 'doing', 'deploy']),
-    taskIsNoclaude: () => false, seg: (s) => s, columnComparator: () => () => 0, DEFAULT_SORT: 'pos', colSort: () => 'pos',
+    taskIsNoclaude: () => false, seg: (s) => s, dropPositions: () => new Map(), DEFAULT_SORT: 'pos', colSort: () => 'pos',
     dropPh: { remove() {} }, dropSends: false, $: () => ({ querySelector: () => null }), dropPatch,
     renderBoard() {}, refresh: async () => {}, styledAlert: (t) => said.push(t), noteUnsaved: (f) => queued.push(f),
     plural: (n, a, b) => (n === 1 ? a : b),
@@ -208,4 +209,80 @@ ${take('function sayRefusedMany(')}\n${take('async function onDrop(')}\nthis.dro
   await drop();
   assert.equal(queued.length, 1, 'a drop with no connection is not queued');
   assert.deepEqual(said, [], 'a drop with no connection shows a window over the badge of the queue');
+});
+
+test('Delete, Duplicate and Link of a selection say what the board refused', async () => {
+  const act = async (name, answer) => {
+    const said = [];
+    const tasks = [{ key: 'GR-1' }, { key: 'GR-2' }, { key: 'GR-3' }];
+    const box = {
+      tr, refusalText, seg: (x) => x, plural: () => 'tasks', selectedTaskList: () => tasks, styledConfirm: async () => true, clearSelection() {}, renderMultiPanel() {},
+      api: async (m, url, body) => answer(body?.key || url.split('/')[3]), refresh: async () => {}, styledAlert: (x) => said.push(x),
+    };
+    vm.createContext(box);
+    vm.runInContext(`var duplicating = false;\n${take('export function refusedManyText(').replace('export ', '')}\n${take('function sayRefusedMany(')}\n${take('async function refusedOf(')}\n${take('export async function multiAction(').replace('export ', '')}\nthis.run = multiAction;`, box);
+    await box.run(name);
+    return said;
+  };
+  const DOWN = Object.assign(new Error('x'), { status: 500 });
+  const why = refusalText(DOWN).reason;
+  assert.deepEqual(await act('del', (k) => { if (k !== 'GR-2') throw DOWN; }), [`Not deleted — GR-1, GR-3: ${why}`]);
+  assert.deepEqual(await act('del', (k) => { if (k === 'GR-2') throw GONE; }), [], 'a task gone already is what was asked');
+  assert.deepEqual(await act('dup', () => { throw DOWN; }), [`Could not duplicate — GR-1, GR-2, GR-3: ${why}`]);
+  assert.deepEqual(await act('dup', (k) => { if (k === 'GR-1') throw Object.assign(new Error('second'), { status: 409, body: { reason: 'check-open', key: 'GR-9' } }); }),
+    ['Could not duplicate — GR-1: That project already has an open check: GR-9']);
+  assert.deepEqual(await act('link', (k) => { if (k === 'GR-3') throw DOWN; }), [`Not linked — GR-3: ${why}`]);
+  assert.deepEqual(await act('del', () => ({})), []);
+});
+
+// Shift+arrows move the card under the cursor as a drop does: its refusal was an unhandled error of the page
+test('Shift+arrows: a refusal is said, no connection queues the move', async () => {
+  const drawer = readFileSync(new URL('../public/js/drawer.js', import.meta.url), 'utf8');
+  const at = drawer.indexOf('export async function kbMoveCard(');
+  const code = drawer.slice(at, drawer.indexOf('\n}\n', at) + 2).replace('export ', '');
+  for (const [e, want] of [[Object.assign(new Error('x'), { status: 500 }), 'said'], [Object.assign(new Error('Failed to fetch'), { offline: true }), 'queued'], [null, 'done']]) {
+    const seen = [];
+    const t = { id: 1, key: 'GR-1', status: 'todo', priority: 0 };
+    const box = {
+      state: { kbCursor: 1, tasks: [t] }, seg: (x) => x, WORKING: new Set(), canMoveTo: () => true,
+      kbColumns: () => [{ status: 'backlog' }, { status: 'todo' }],
+      api: async () => { if (e) throw e; }, refresh: async () => { seen.push('done'); }, setKbCursor() {},
+      sayRefused: (_e, k) => seen.push('said', k), queueTaskEdit: (k, f) => seen.push('queued', k, f.status),
+    };
+    vm.runInNewContext(`${code}\nthis.run = kbMoveCard;`, box);
+    await box.run(0, -1);
+    assert.equal(seen[0], want);
+    if (e) assert.equal(seen[1], 'GR-1');
+  }
+});
+
+test('the status picked on the dashboard: a refusal is said', () => {
+  const settings = readFileSync(new URL('../public/js/settings.js', import.meta.url), 'utf8');
+  const at = settings.indexOf('export function openStatusPicker(');
+  const pick = settings.slice(at, settings.indexOf('\n}\n', at));
+  assert.match(pick, /catch \((\w+)\) \{ styledAlert\(refusalLine\('Not moved', \1, tr\)\); \}/, 'a refused pick is a click that did nothing');
+});
+
+test('«Duplicate» of a selection and a choice in the link picker are taken once while they go', async () => {
+  let go;
+  let sent = 0;
+  const box = { tr, refusalText, seg: (x) => x, selectedTaskList: () => [{ key: 'GR-1' }], clearSelection() {}, styledAlert() {}, refresh: async () => {},
+    api: () => { sent += 1; return new Promise((ok) => { go = ok; }); } };
+  vm.createContext(box);
+  vm.runInContext(`let duplicating = false;\n${take('function sayRefusedMany(')}\n${take('async function refusedOf(')}\n${take('export async function multiAction(').replace('export ', '')}\nthis.run = multiAction;`, box);
+  const first = box.run('dup');
+  await box.run('dup');
+  assert.equal(sent, 1, 'two copies of each');
+  go({});
+  await first;
+  const again = box.run('dup');
+  assert.equal(sent, 2, 'the action stays shut after the first one');
+  go({});
+  await again;
+
+  const drawer = readFileSync(new URL('../public/js/drawer.js', import.meta.url), 'utf8');
+  const at = drawer.indexOf('function openLinkPicker(');
+  const picker = drawer.slice(at, drawer.indexOf('\n}\n', at));
+  assert.doesNotMatch(picker, /onclick = \(\) => (link|create)\(/, 'a second Enter makes a second subtask');
+  assert.equal(picker.match(/once\(\(\) => (link|create)\(/g).length, 3);
 });

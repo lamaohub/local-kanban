@@ -211,7 +211,7 @@ const DONE_ROWS = `
     FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
     WHERE t.status IN ('prep','doing','deploy','ready') AND ${noclaudeFilter('t.')}
   ), recent AS (
-    SELECT DISTINCT task_id FROM task_events WHERE created_at >= @since AND status IN ('review','done')
+    SELECT DISTINCT task_id FROM task_events INDEXED BY idx_events_created WHERE created_at >= @since AND status IN ('review','done')
   ), handed AS (
     SELECT DISTINCT (SELECT s.session_id FROM task_sessions s WHERE s.task_id = r.task_id ORDER BY s.last_seen DESC, s.session_id LIMIT 1) AS session_id
     FROM recent r
@@ -238,7 +238,7 @@ const DONE_ROWS = `
 // hand-ins of tasks no session is tied to, within the window
 const LOOSE_ROWS = `
   WITH recent AS (
-    SELECT DISTINCT task_id FROM task_events WHERE created_at >= @since AND status IN ('review','done')
+    SELECT DISTINCT task_id FROM task_events INDEXED BY idx_events_created WHERE created_at >= @since AND status IN ('review','done')
   ), rows AS (
     SELECT t.id, (p.prefix || '-' || t.task_no) AS key, p.slug AS project, p.name AS project_name,
       t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview,

@@ -96,7 +96,7 @@ export async function renderProfilesView(opening = false) {
   if (eSig !== editorSig) { editorOld = true; editorSig = eSig; }
   if (editorOld && (!pf.firstElementChild || (!profilesDirty() && !typing))) {
     editorOld = false;
-    renderProfiles(pf, { noDefault: true });
+    renderProfiles(pf, { noDefault: true }).then((drawn) => { if (drawn === false) editorOld = true; });
   }
 }
 

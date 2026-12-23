@@ -48,7 +48,7 @@ function form(serverSays) {
     dropUnsaved: (k) => { calls.dropped.push(k); },
     // what a created task draws in the card — not this test's business
     setDrawerId: () => {}, renderComments: () => {}, renderChecklist: () => {}, buildStatusSelect: () => {}, renderDrawerLinks: () => {},
-    renderIssueRow: () => {}, renderBranchRow: () => {}, renderTimeline: () => {}, renderLaunchButtons: () => {}, uploadAttachment: async () => {}, clearPending: () => {}, unsentOf: () => [],
+    renderIssueRow: () => {}, renderBranchRow: () => {}, renderTaskProfile: () => {}, renderTimeline: () => {}, renderLaunchButtons: () => {}, uploadAttachment: async () => {}, clearPending: () => {}, unsentOf: () => [],
     setScrollToNewCardId: () => {}, refresh: async () => {}, styledAlert: () => {}, closeDrawer: () => {},
     fieldsSnapshot: (t) => ({ ...t }),
     unsentEdits: { supersede: () => true },
@@ -56,7 +56,7 @@ function form(serverSays) {
   vm.runInNewContext([
     'var newFormId = 1; var creatingForm = null; var createFailedForm = null; var pendingAttachments = []; var autosaveTimer = null;',
     'var drawerLocked = false; var drawerLabels = []; var drawerSnapshot = null; var drawerStatus = null; var drawerPinned = 0;',
-    'var drawerShown = () => true; var unsentCreates = new Map();',
+    'var drawerShown = () => true; var unsentCreates = new Map(); var leftForms = new Map();',
     take('function newTaskHasContent('),
     take('export function scheduleAutosave('),
     take('export async function doAutosave('),

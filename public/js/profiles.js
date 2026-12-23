@@ -49,15 +49,17 @@ const row = (p) => `<div class="pf-row" data-id="${p.id || ''}">`
   + `<div class="pf-btns"><button type="button" class="btn-ghost pf-save">${esc(tr('Save'))}</button><span class="pf-said muted" role="status"></span></div></div>`;
 
 const rowValues = (el) => JSON.stringify([el.querySelector('.pf-name').value, el.querySelector('.pf-model').value, el.querySelector('.pf-effort').dataset.value || '', el.querySelector('.pf-env').value,
-  el.querySelector('.pf-mcp-only').checked, el.querySelector('.pf-mcp').value, el.querySelector('.pf-plugins').value, el.querySelector('.pf-art').checked]);
+  Boolean(el.querySelector('.pf-mcp-only').checked), el.querySelector('.pf-mcp').value, el.querySelector('.pf-plugins').value, Boolean(el.querySelector('.pf-art').checked)]);
 export function profilesDirty() {
   const box = document.getElementById('pf-box');
   return Boolean(box) && [...box.querySelectorAll('.pf-row')].some((el) => el.dataset.saved !== undefined && rowValues(el) !== el.dataset.saved);
 }
 
 export async function renderProfiles(box, { noDefault = false } = {}) {
+  const drawn = Boolean(box.firstElementChild);
   const list = await profiles(true);
-  if (!box.isConnected) return;
+  if (!box.isConnected) return true;
+  if (drawn && (profilesDirty() || box.contains(document.activeElement))) return false;
   box.innerHTML = `<div class="pf-hint muted">${esc(tr('A model, how hard Claude thinks and the environment of a start — a project starts its tasks with its own, a task may pick another. The values of the variables stay on this computer: the page shows only their names, Claude gets them from a settings file, never on a command line. Not for the Claude app — it takes no settings.'))}</div>`
     + `<datalist id="pf-models">${MODELS.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('')}</datalist>`
     + (noDefault ? '' : `<div class="pf-default-row"><span>${esc(tr('The board\'s profile — for projects without one of their own:'))}</span><div class="kbsel pf-default"></div><span class="pf-default-said muted" role="status"></span></div>`)
@@ -71,21 +73,32 @@ export async function renderProfiles(box, { noDefault = false } = {}) {
     const only = el.querySelector('.pf-mcp-only');
     only.onchange = () => { el.querySelector('.pf-mcp').disabled = !only.checked; };
     el.dataset.saved = rowValues(el);
-    el.querySelector('.pf-save').onclick = async () => {
+    const save = el.querySelector('.pf-save');
+    let saving = false; // not `disabled`: Chrome takes the focus off a disabled button, and the editor nobody is in was drawn anew by the save's own event — «Saved ✓» was gone in 0.2 s
+    save.onclick = async () => {
+      if (saving) return;
       const env = envOf(el.querySelector('.pf-env').value);
       const typedOff = Object.hasOwn(env, ARTIFACT_VAR);
       delete env[ARTIFACT_VAR];
       const body = { name: el.querySelector('.pf-name').value, model: el.querySelector('.pf-model').value, effort: effort.dataset.value || '', env,
         mcp: only.checked ? namesOf(el.querySelector('.pf-mcp').value) : null, plugins_off: namesOf(el.querySelector('.pf-plugins').value), artifacts: el.querySelector('.pf-art').checked && !typedOff };
+      const sent = JSON.parse(rowValues(el));
+      saving = true;
       try {
         const saved = el.dataset.id ? await api('PATCH', `/api/profiles/${seg(el.dataset.id)}`, body, { quiet: true }) : await api('POST', '/api/profiles', body, { quiet: true });
         el.dataset.id = saved.id;
-        el.querySelector('.pf-art').checked = saved.artifacts !== false;
-        el.querySelector('.pf-env').value = envNames(saved).map((k) => `${k}=•••`).join('\n');
-        el.dataset.saved = rowValues(el);
+        const art = el.querySelector('.pf-art');
+        const envField = el.querySelector('.pf-env');
+        const [ENV, ART] = [3, 7]; // their places in rowValues
+        if (Boolean(art.checked) === sent[ART]) art.checked = saved.artifacts !== false;
+        const names = envNames(saved).map((k) => `${k}=•••`).join('\n');
+        if (envField.value === sent[ENV]) envField.value = names;
+        sent[ENV] = names;
+        sent[ART] = saved.artifacts !== false;
+        el.dataset.saved = JSON.stringify(sent);
         cache.at = 0;
-        said(tr('Saved ✓'));
-      } catch (e) { said(refusalLine(tr('Not saved'), e, tr)); }
+        said(tr(rowValues(el) === el.dataset.saved ? 'Saved ✓' : 'saved without what you typed since — save again'));
+      } catch (e) { said(refusalLine(tr('Not saved'), e, tr)); } finally { saving = false; }
     };
     el.querySelector('.pf-del').onclick = async () => {
       if (el.dataset.id) { try { await api('DELETE', `/api/profiles/${seg(el.dataset.id)}`, undefined, { quiet: true }); cache.at = 0; } catch (e) { said(refusalLine(tr('Not removed'), e, tr)); return; } }

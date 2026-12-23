@@ -121,6 +121,13 @@ export default async function epicRoutes(app) {
     if (!task) return reply.code(404).send({ error: 'the task to place was not found', field: 'key' });
     const refused = placeProblem(epic, task); // before a batch is made by its title
     if (refused) return reply.code(refused.code).send({ error: refused.error, field: refused.field });
+    let before = null; // before batch_name: a refusal after it left the new batch behind, empty
+    if (b.before !== undefined && b.before !== null) {
+      if (typeof b.before !== 'string' && typeof b.before !== 'number') return reply.code(400).send({ error: 'before: the key of the task to stand before', field: 'before' });
+      const t = resolveTask(String(b.before));
+      if (!t) return reply.code(404).send({ error: 'the task to stand before was not found', field: 'before' });
+      before = t.id;
+    }
     let batch = null;
     if (b.batch_name !== undefined) {
       if (typeof b.batch_name !== 'string' && typeof b.batch_name !== 'number') return reply.code(400).send({ error: 'batch_name: a number or a title', field: 'batch' });
@@ -132,13 +139,6 @@ export default async function epicRoutes(app) {
       if (!Number.isInteger(b.batch)) return reply.code(400).send({ error: 'batch: the id of a batch, or null', field: 'batch' });
       batch = b.batch;
     } else if (b.batch === undefined) return reply.code(400).send({ error: 'batch: the id of a batch, or null — or batch_name', field: 'batch' });
-    let before = null;
-    if (b.before !== undefined && b.before !== null) {
-      if (typeof b.before !== 'string' && typeof b.before !== 'number') return reply.code(400).send({ error: 'before: the key of the task to stand before', field: 'before' });
-      const t = resolveTask(String(b.before));
-      if (!t) return reply.code(404).send({ error: 'the task to stand before was not found', field: 'before' });
-      before = t.id;
-    }
     const was = epicOf(task.id);
     const err = placeTask(epic, task, batch, before);
     if (err) return reply.code(err.code).send({ error: err.error, field: err.field });

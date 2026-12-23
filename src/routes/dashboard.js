@@ -142,10 +142,19 @@ export default async function dashboardRoutes(app) {
 
     const heatDayMap = new Map();
     const heatTimeMap = new Map();
-    const slots = db.prepare(`SELECT strftime('%Y-%m-%d %w %H', created_at, 'localtime') AS k, task_id FROM task_events
-      WHERE ${LIVE_EVENTS()} AND created_at >= datetime('now','localtime','start of day', ?, 'utc') GROUP BY k, task_id`).all(sinceArg);
-    const addTo = (map, k, id) => { if (!map.has(k)) map.set(k, new Set()); map.get(k).add(id); };
-    for (const { k, task_id } of slots) { addTo(heatDayMap, k.slice(0, 10), task_id); addTo(heatTimeMap, k.slice(11), task_id); }
+    const setOf = (map, k) => { if (!map.has(k)) map.set(k, new Set()); return map.get(k); };
+    const quarters = new Map();
+    for (const [q, id] of db.prepare(`SELECT unixepoch(created_at) / 900, task_id FROM task_events
+      WHERE ${LIVE_EVENTS()} AND created_at >= datetime('now','localtime','start of day', ?, 'utc')`).raw().all(sinceArg)) {
+      let at = quarters.get(q);
+      if (!at) {
+        const t = new Date(q * 900_000);
+        at = [setOf(heatDayMap, localDay(t.getTime())), setOf(heatTimeMap, `${t.getDay()} ${t.getHours()}`)];
+        quarters.set(q, at);
+      }
+      at[0].add(id);
+      at[1].add(id);
+    }
     const heatDays = [...heatDayMap].sort(([a], [b]) => (a < b ? -1 : 1)).map(([d, ids]) => ({ d, n: ids.size }));
     const heatTime = [...heatTimeMap].map(([wh, ids]) => ({ w: Number(wh.slice(0, 1)), h: Number(wh.slice(2)), n: ids.size }));
     const donePerDay = db.prepare(`SELECT strftime('%Y-%m-%d', done_at, 'localtime') AS d, COUNT(*) AS n FROM tasks WHERE ${LIVE} AND done_at IS NOT NULL AND done_at >= datetime('now','localtime','start of day', ?, 'utc') GROUP BY d ORDER BY d`).all(sinceArg);

@@ -5,6 +5,7 @@
 //   measured, not taken as 0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { answerField } from '../public/js/term-input-rules.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { Element, miniDocument } from './mini-dom.js';
@@ -35,7 +36,7 @@ function columns({ reduced = false, terminal = async () => ({ same: true }) } = 
     cardTermSession: () => null, endedWords: () => 'Ended', growTermInput: noop, openTerminalOf: noop, rolledBy: () => 0,
     sayRefused: noop, setTermHint: noop, takeTermHint: () => false, wireTermImages: noop, resumeOnBoard: async () => false,
     popLayer: noop, pushLayer: noop, styledAlert: noop, styledConfirm: async () => true, refusalLine: () => '', refusalText: () => ({}),
-    wireTermCopy: noop, holdUntil: () => 0, reprinted: () => true, wholeAnswer, otherBoardLine, termControls,
+    wireTermCopy: noop, holdUntil: () => 0, reprinted: () => true, wholeAnswer, otherBoardLine, termControls, answerField,
   };
   vm.runInNewContext(`${strip('look-pace.js')}\n${strip('now-terms.js')}
 this.syncColumns = syncColumns; this.cols = cols; this.look = look;`, ctx);

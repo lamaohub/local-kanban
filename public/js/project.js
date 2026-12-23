@@ -188,7 +188,7 @@ export async function renderProjectSettings(force) {
   if (demoDeleteBtn) {
     demoDeleteBtn.onclick = async () => {
       if (!await styledConfirm(tr('Delete the demo project and all its tasks?'), { okLabel: tr('Delete'), danger: true })) return;
-      await api('DELETE', '/api/projects/demo');
+      try { await api('DELETE', '/api/projects/demo'); } catch (e) { flashSaved(refusalLine('not deleted', e, tr)); return; }
       state.projSettings = null;
       state.slug = DASH;
       await refresh();
@@ -234,7 +234,7 @@ async function loadSkillOptions(p) {
   try { info = await api('GET', '/api/skills', null, { quiet: true }); }
   catch { return; }
   if (!$('ps-skill') || $('projset').dataset.slug !== p.slug) return;
-  buildSkillSelect(p, deploySkills(info));
+  buildSkillSelect({ ...p, deploy_skill: selVal($('ps-skill')) }, deploySkills(info));
 }
 
 async function renderDocs(p) {
@@ -345,12 +345,20 @@ export function openFileEditor({ title, path, text, save, onSaved }) {
     const ok = await styledConfirm(`${tr('Overwrite this file?')}\n${path}`, { okLabel: tr('Overwrite'), danger: true });
     if (!ok) return;
     $('fv-save').disabled = true;
+    // were counted as written — «saved ✓», no question at the closing, and they were gone
+    const sent = ta.value;
     try {
-      const r = await save(ta.value, path);
-      saved = ta.value;
-      note(r?.backup_name ? `${tr('saved ✓ · the previous version is kept as')} ${r.backup_name}` : tr('saved ✓'));
+      const r = await save(sent, path);
+      saved = sent;
+      if (!overlay.isConnected) { onSaved?.(); return; }
+      sync();
+      if (dirty()) note(tr('saved without what you typed since — save again'));
+      else note(r?.backup_name ? `${tr('saved ✓ · the previous version is kept as')} ${r.backup_name}` : tr('saved ✓'));
       onSaved?.();
-    } catch (e) { note(refusalLine('did not save', e, tr)); sync(); }
+    } catch (e) {
+      if (!overlay.isConnected) { styledAlert(`${title}: ${refusalLine('did not save', e, tr)}`); return; } // closed meanwhile
+      note(refusalLine('did not save', e, tr)); sync();
+    }
   };
 }
 
@@ -392,15 +400,21 @@ function buildCatSelect(cur, cats) {
 async function saveProjectSettings() {
   const p = currentProject();
   if (!p || !psSnap) return;
-  const body = changedFields(readProjectForm(), psSnap);
+  const sent = readProjectForm();
+  const body = changedFields(sent, psSnap);
   if (!body.name) delete body.name;
   if (!body.category) delete body.category;
   if (!Object.keys(body).length) { flashSaved(tr('nothing to save')); return true; }
   try { await api('PATCH', `/api/projects/${seg(p.slug)}`, body); }
   catch (e) { flashSaved(refusalLine('did not save', e, tr)); return false; }
+  // old values back under «saved ✓»
+  Object.assign(state.projects.find((x) => x.slug === p.slug) || {}, body);
+  if (psSnap && $('projset').dataset.slug === p.slug) Object.assign(psSnap, body);
   await refresh();
   renderSidebar();
   renderTopbar();
+  if (state.projSettings !== p.slug) return true; // left for another screen meanwhile
+  if (Object.keys(changedFields(readProjectForm(), sent)).length) { flashSaved(tr('saved without what you typed since — save again')); return false; }
   await renderProjectSettings(true);
   flashSaved(tr('saved ✓'));
   return true;
@@ -416,7 +430,7 @@ async function archiveProject() {
   const p = currentProject();
   if (!p) return;
   if (!await styledConfirm(`${tr('Archive')} "${p.name || p.slug}"? ${tr('Tasks are kept, the project leaves the list.')}`, { okLabel: tr('Archive') })) return;
-  await api('PATCH', `/api/projects/${seg(p.slug)}`, { archived: 1 });
+  try { await api('PATCH', `/api/projects/${seg(p.slug)}`, { archived: 1 }); } catch (e) { flashSaved(refusalLine('Could not archive the project', e, tr)); return; }
   state.projSettings = null;
   state.slug = DASH;
   await refresh();

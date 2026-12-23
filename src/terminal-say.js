@@ -1,5 +1,6 @@
 import { moveTyped, wordsMoveFrom } from './routes/tasks.js';
 import { deliverChat, otherBoard, phantomScreen, phantomSend, questionOpen } from './phantom.js';
+import { sameQuestion, wholeChoice } from './question-screen.js';
 import { isManual } from './task-shape.js';
 import { resolveSkillPath } from './skills.js';
 
@@ -19,6 +20,12 @@ export function chatSkill(text) {
 export function chatCommand(text) {
   const t = String(text).trim();
   return MODEL_CMD.test(t) || COMPACT_CMD.test(t) || chatSkill(t) !== null;
+}
+
+export const QUESTION_HISTORY = 200; // rows of the history over the window a question is read from (screenQuestion's ABOVE_MAX)
+export async function stillAsked(session, asked) {
+  const screen = (await phantomScreen(session, 0, { escapes: true })) ?? '';
+  return sameQuestion(asked, await wholeChoice(screen, () => phantomScreen(session, QUESTION_HISTORY, { escapes: true })));
 }
 
 export async function sayToTerminal(t, session, { text, key, chat = false, images = [], checked = false }) {

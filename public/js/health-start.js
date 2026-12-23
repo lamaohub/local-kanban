@@ -1,7 +1,7 @@
 import { $, HEALTH, api, esc, state, tr } from './core.js';
 import { usageFmt } from './sse.js';
 import { tokensText } from './usage-rules.js';
-import { startParts } from './health-rules.js';
+import { sentenceEnd, startParts } from './health-rules.js';
 
 let seq = 0;
 let last = null;
@@ -26,7 +26,7 @@ export async function renderStart(tabs, still = () => true) {
   const paint = (d) => {
     box.innerHTML = `<div class="now-wrap hl-wrap" data-hs>${tabs}`
       + `<div class="hl-sum muted">${esc(tr('What a session of each project carries before its first step and rereads on every request — the median of its sessions of the last'))} ${esc(String(d.days))} ${esc(usageFmt.plural(d.days, 'day', 'days'))}. `
-      + `${esc(tr('Tokens as the model counted them; the parts — in characters. The norm:'))} ${esc(k(d.norm))}.</div>`
+      + `${esc(tr('Tokens as the model counted them; the parts — in characters. The norm:'))} ${esc(sentenceEnd(k(d.norm)))}</div>`
       + (d.projects.length ? d.projects.map((p) => rowHTML(p, d.norm)).join('') : `<div class="muted">${esc(tr('No sessions of the board in these days.'))}</div>`)
       + '</div>';
   };

@@ -205,3 +205,8 @@ export async function wholeChoice(screen, withHistory) {
   if (choice) { delete choice.cut; delete choice.ruled; }
   return choice;
 }
+
+const bare = (s) => String(s ?? '').replace(/\s+/g, '');
+/** Whether `choice`, read off the screen now, is the question a person answers: `asked` — {text, options: [label]}. */
+export const sameQuestion = (asked, choice) => Boolean(choice) && bare(asked.text) === bare(choice.text)
+  && asked.options.length === choice.options.length && choice.options.every((o, i) => bare(o.label) === bare(asked.options[i]));

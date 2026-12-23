@@ -75,6 +75,11 @@ export function inField(boxText, text, images = []) {
   return t.length <= SIG * 2 ? box.includes(t) : box.includes(t.slice(0, SIG)) && box.includes(t.slice(-SIG));
 }
 
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+/** Words as they can be typed: no escape sequences, no control characters but the tab and the line break. */
+export const typeable = (text) => String(text ?? '').replace(ANSI, '').replace(/\r\n?/g, '\n').replace(CONTROL, '');
+
 /** Keys that empty the field from anywhere in it: Ctrl+K cuts to the row's end (at its end — the line break), Ctrl+U to
     its start (at its start — the break before); twice per row and some over, as Ghostex does. Harmless on an empty field. */
 export function clearKeys(rows) {

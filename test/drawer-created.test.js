@@ -36,7 +36,7 @@ function form({ labels = [], status = 'todo' } = {}) {
     placeLabelPicker() {}, // where the palette stands is measured in a browser
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: null, drawerProject: 'vv', slug: 'vv' },
-    setTimeout: () => 0,
+    setTimeout: () => 0, scheduleAutosave() {},
     paintProjectLinks() {},
     api: async (method, path, body) => {
       assert.equal(`${method} ${path}`, 'POST /api/tasks');
@@ -53,7 +53,7 @@ function form({ labels = [], status = 'todo' } = {}) {
     formStatus: status,
     buildStatusSelect: (value, isNew, allowDirect) => { calls.statusSelect.push({ value, isNew, allowDirect }); },
     renderDrawerLinks: (links) => { calls.links.push(links); },
-    renderIssueRow: (t) => { calls.issue.push(t.key); }, renderBranchRow: () => {},
+    renderIssueRow: (t) => { calls.issue.push(t.key); }, renderBranchRow: () => {}, renderTaskProfile: (t) => { calls.profile = t.key; },
     renderTimeline: (t) => { calls.timeline.push(t.key); },
   };
   vm.runInNewContext([
@@ -62,7 +62,7 @@ function form({ labels = [], status = 'todo' } = {}) {
     `var drawerLabels = ${JSON.stringify(labels)};`,
     'var termKey = null; var termInfo = null;',
     'var drawerShown = () => true;',
-    line('const unsentCreates = '),
+    line('const unsentCreates = '), line('const leftForms = '),
     line('let drawerTask = ').replace(/^let /, 'var '),
     take('function renderLaunchButtons('),
     take('function createRefusedText('),

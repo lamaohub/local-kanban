@@ -568,6 +568,8 @@ const I18N_RU = {
   'Claude is working on this task — it can be moved once it is handed in.': 'Над задачей работает Claude — перенести её можно, когда он её сдаст.',
   'That project already has an open check:': 'У того проекта уже есть открытая проверка:',
   'Not moved': 'Не перенесено',
+  'Not deleted': 'Не удалено',
+  'Not linked': 'Не связано',
   'Move': 'Перенести',
   'Moved': 'Перенесено',
   'Moved from': 'Перенесена из',
@@ -728,6 +730,7 @@ const I18N_RU = {
   'no tasks yet': 'задач пока нет',
   'Recently added': 'Недавно добавленные',
   'Double-click to rename': 'Двойной клик — переименовать',
+  'Could not archive the project': 'Не удалось убрать проект в архив',
   'Could not rename the project': 'Не удалось переименовать проект',
   'no movement — the chat is probably closed': 'нет движения — чат, вероятно, закрыт',
   'no priority': 'без приоритета',
@@ -1346,6 +1349,7 @@ const I18N_RU = {
   'the text that goes in': 'текст, который вставится',
   'Add a template': 'Добавить заготовку',
   "Back to the board's": 'Вернуть заготовки доски',
+  'saved without what you typed since — save again': 'сохранено без набранного после — сохрани ещё раз',
   'Saved ✓': 'Сохранено ✓',
   'Moving from vibe-kanban?': 'Переезжаете с vibe-kanban?',
   'The archive of its «Export data»': 'Архив его «Export data»',
@@ -1500,6 +1504,7 @@ const I18N_RU = {
   'Answer every question': 'Ответь на каждый вопрос',
   'Not taken back': 'Не снято',
   'A note to this answer — Claude will read it': 'Заметка к ответу — Claude прочтёт',
+  'The answer is too long — send it as a message in the chat instead': 'Ответ слишком длинный — отправь его сообщением в чат',
   'The line at the bottom goes with Decline — put a note under a question to answer with it': 'Строка внизу уходит с «Отказаться» — чтобы ответить с ней, напиши заметку под вопросом',
   'It does not all fit — scroll to the end before answering': 'Целиком не помещается — прокрути до конца, прежде чем отвечать',
   'answer to Claude': 'ответ Claude',
@@ -2170,6 +2175,7 @@ const I18N_RU = {
   "Claude's input field is not on its screen — it may be asking a question; nothing was typed": 'поля ввода Claude нет на его экране — возможно, он задаёт вопрос; ничего не напечатано',
   "the words did not show in Claude's input field — nothing was sent, try again": 'слова не появились в поле ввода Claude — ничего не отправлено, попробуй ещё раз',
   "the words are in Claude's input field but did not go — press Enter in its terminal": 'слова стоят в поле ввода Claude, но не ушли — нажми Enter в его терминале',
+  'the terminal failed right after Enter, so the words may have reached Claude — look at the chat before sending them again': 'терминал отказал сразу после Enter, и слова могли дойти до Claude — посмотри в чат, прежде чем отправлять их снова',
   '↵ sends, ⇧↵ — new line': '↵ — отправить, ⇧↵ — новая строка',
   'Send': 'Отправить',
   'Loading…': 'Загружаю…',
@@ -2207,6 +2213,7 @@ const I18N_RU = {
   'Now': 'Сейчас',
   'Send now — Claude takes it into the turn going on': 'Отправить сейчас — Claude возьмёт его в идущий ход',
   'at once, even while Claude works': 'сразу, даже пока Claude работает',
+  'Claude does not ask this any more — nothing was answered': 'Claude уже не спрашивает об этом — ответ не отправлен',
   'Claude asks a question — answer it first': 'Claude задаёт вопрос — сперва ответь на него',
   'This Claude does not run inside the board — its chat can only be read here.': 'Этот Claude запущен не внутри доски — его чат здесь можно только читать.',
   'This terminal was started by another board — manage it there: port': 'Этот терминал запустила другая доска — управлять им там: порт',
@@ -2429,6 +2436,7 @@ function applyLang() {
   set('#drawer-close', 'title', 'Close');
   set('#project-menu', 'title', 'Project settings');
   set('#d-checklist-add', 'title', 'Add checklist item');
+  set('#d-checklist-add', 'ariaLabel', 'Add checklist item');
   set('#week-stats', 'title', 'Done in the last 7 days');
   set('#sound-badge', 'title', 'The browser blocked sound until the first click — click to enable');
   set('#sync-badge', 'title', 'GitHub sync queue');

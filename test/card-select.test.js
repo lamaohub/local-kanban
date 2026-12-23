@@ -24,7 +24,7 @@ function board(answer) {
     seg: (s) => s, tr: (s) => s,
     styledAlert: (m) => alerts.push(m),
     api: typeof answer === 'function' ? answer : () => answer,
-    openSeq: 0, refresh() {}, closeDrawer() {}, fullNext: null, setDrawerFull() {}, endLeave() {}, flushChecklistSaves() {},
+    openSeq: 0, refresh() {}, closeDrawer() {}, fullNext: null, setDrawerFull() {}, endLeave() {}, flushChecklistSaves() {}, flushPendingEdit: () => null, leaveNewForm() {}, editInTurn: { pending: () => null },
     $: (id) => (id === 'board'
       ? { querySelector: (sel) => cards[Number(/data-id="(\d+)"/.exec(sel)[1])] || null }
       : null),

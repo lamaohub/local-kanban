@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { enqueue, enqueueFirst, markSaid, queued, saidLately, sendAgain, takeQueued, typing } from '../chat-queue.js';
 import { basename } from 'node:path';
-import { sayToTerminal } from '../terminal-say.js';
+import { QUESTION_HISTORY, sayToTerminal } from '../terminal-say.js';
 import { emit } from '../bus.js';
 import { db, logError } from '../db.js';
 import { scalarQuery } from '../query-params.js';
@@ -20,10 +20,10 @@ import { fromBoardPage } from './claude.js';
 import { existsSync } from 'node:fs';
 import { plainScreen, wholeChoice } from '../question-screen.js';
 import { timed } from '../slow-watch.js';
+import { typeable } from '../prompt-box.js';
 
 /** What the screen shows of an open question: its last QUESTION_LINES lines with words, the input box below them left out. */
 const QUESTION_LINES = 16;
-const QUESTION_HISTORY = 200; // rows of the history over the window a question is read from (screenQuestion's ABOVE_MAX)
 export function questionLines(screen) {
   const lines = String(screen).split('\n').map((l) => l.replace(/\s+$/, ''));
   while (lines.length && !lines.at(-1).trim()) lines.pop();
@@ -67,6 +67,10 @@ export const NOT_DELIVERED = {
 export const notDelivered = (r) => (r.refused === 'other-board' ? otherBoardRefusal(r)
   : r.refused === 'tmux-slow' ? tmuxRefusal({}) : { error: NOT_DELIVERED[r.refused], reason: r.refused });
 
+const AFTER_ENTER = 'tmux failed right after Enter — the words may have reached Claude';
+const notTyped = (r) => (r.entered ? { status: 500, entered: true, body: { error: AFTER_ENTER, reason: 'entered' } }
+  : { status: 500, body: { error: r.text || r.err.message } });
+
 /** {status, body} of words typed now. */
 async function sayNow(t, session, text, images) {
   const r = await typing(session, async () => {
@@ -82,7 +86,7 @@ async function sayNow(t, session, text, images) {
   if (r.refused) return { status: 409, body: notDelivered(r) };
   if (r.err) {
     logError('server', 'chat', `typing a chat message failed: ${r.err.message}`, r.text);
-    return { status: 500, body: { error: r.text || r.err.message } };
+    return notTyped(r);
   }
   emit('session.chat', { session });
   return { status: 200, body: { sent: true, now: true, session, prep: r.prep, doing: r.doing } };
@@ -97,6 +101,13 @@ export default async function chatRoutes(app) {
   const noClaude = (reply, term) => (term?.unknown
     ? reply.code(409).send(tmuxRefusal(term))
     : reply.code(409).send({ error: 'no Claude of the board works on this task — the chat can only be read', reason: 'gone' }));
+
+  const askedSession = (req, reply) => {
+    const v = req.body?.session;
+    if (v === undefined || (typeof v === 'string' && SESSION_ID_RE.test(v))) return v;
+    reply.code(400).send({ error: 'session: a session id' });
+    return null;
+  };
 
   app.get('/api/tasks/:id/chat', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
@@ -116,9 +127,17 @@ export default async function chatRoutes(app) {
     watchChat(s.transcript, s.session_id);
     // did not answer about is still the board's — the chat said «does not run inside the board» over a Claude at work;
     // its state is not known this look (null), a word sent now is refused as tmux-slow
-    const term = await timed(req, 'terminal', taskTerminal(t.id));
+    // spinner are read from. Each was a process of its own, one after another (four for a Claude at work), and on a loaded
+    // Mac, where a start of tmux takes seconds, the chat waited for their sum
+    const LOOK = { screen: true, activity: false };
+    let term = await timed(req, 'terminal', taskTerminal(t.id, LOOK));
+    // The same look, with its screen: the state below is read from it
+    if (term && term.session !== s.session_id) {
+      const own = await timed(req, 'terminal', taskTerminal(t.id, { ...LOOK, session: s.session_id }));
+      if (own && !own.dead) term = own;
+    }
     const send = Boolean(term && !term.dead && !foreign(term) && term.session === s.session_id);
-    const state = send && !term.unknown ? await timed(req, 'prompt', claudeAtPrompt(s.session_id)) : null;
+    const state = send && !term.unknown ? await timed(req, 'prompt', claudeAtPrompt(s.session_id, term)) : null;
     // terminal beside it must answer Claude's question itself: what the screen shows of it, and keys under it
     const screen = state === 'question' ? (await timed(req, 'screen', phantomScreen(s.session_id, 0, { escapes: true }))) ?? '' : null;
     const question = screen === null ? null : questionLines(plainScreen(screen));
@@ -142,7 +161,7 @@ export default async function chatRoutes(app) {
     if (chat.context) chat.context = { tokens: chat.context.tokens, window: contextWindow(chat.context.model) };
     const body = { session: s.session_id, sessions: list, ...chat, queue: queued(s.session_id), send, state, working, own, ...(other ? { other } : {}), ...(question ? { question } : {}), ...(choice ? { choice } : {}), ...(ended ? { ended } : {}) };
     const v = chatHash(body);
-    const pace = state === 'busy' ? paceOnScreen((await timed(req, 'screen', phantomScreen(s.session_id, 0))) ?? '') : null;
+    const pace = state === 'busy' ? paceOnScreen(term.screen) : null;
     if (state === 'busy' && CHAT_COLS > (term.cols ?? 0) + 2 && !watched(s.session_id)) await timed(req, 'resize', phantomResize(s.session_id, CHAT_COLS));
     const live = pace ? { pace } : {};
     if (seen === v) return { same: true, v, ...live };
@@ -256,12 +275,13 @@ export default async function chatRoutes(app) {
     if (!Array.isArray(ids) || ids.length > CHAT_IMAGES_MAX || !ids.every((x) => Number.isInteger(x) && x > 0) || new Set(ids).size !== ids.length) {
       return reply.code(400).send({ error: `images: at most ${CHAT_IMAGES_MAX} different ids of this task's attachments` });
     }
-    if (typeof text !== 'string' || (!text.trim() && !ids.length) || text.length > REPLY_MAX || text.includes('\0')) {
+    if (typeof text !== 'string' || (!typeable(text).trim() && !ids.length) || text.length > REPLY_MAX || text.includes('\0')) {
       return reply.code(400).send({ error: `text: a message of at most ${REPLY_MAX} characters, no NUL` });
     }
     const images = taskAttachmentPaths(t.id, ids);
     if (!images) return reply.code(400).send({ error: 'images: an attachment of this task only' });
-    const term = await taskTerminal(t.id);
+    const session = askedSession(req, reply); if (session === null) return reply;
+    const term = await taskTerminal(t.id, { session });
     if (!term || term.unknown || term.dead) return noClaude(reply, term);
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
     // words already waiting go first: these ones line up behind them, even if Claude is free right now; and words typed
@@ -279,7 +299,7 @@ export default async function chatRoutes(app) {
       if (r.refused) return reply.code(409).send(notDelivered(r));
       if (r.err) {
         logError('server', 'chat', `typing a chat message failed: ${r.err.message}`, r.text);
-        return reply.code(500).send({ error: r.text || r.err.message });
+        return reply.code(500).send(notTyped(r).body);
       }
       emit('session.chat', { session: term.session });
       return { sent: true, session: term.session, prep: r.prep, doing: r.doing };
@@ -291,7 +311,8 @@ export default async function chatRoutes(app) {
 
   app.post('/api/tasks/:id/chat/stop', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    const term = await taskTerminal(t.id);
+    const session = askedSession(req, reply); if (session === null) return reply;
+    const term = await taskTerminal(t.id, { session });
     if (!term || term.unknown || term.dead) return noClaude(reply, term);
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
     const r = await typing(term.session, async () => {
@@ -309,13 +330,15 @@ export default async function chatRoutes(app) {
 
   app.post('/api/tasks/:id/chat/queue/:itemId/now', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    const term = await taskTerminal(t.id);
+    const holds = (await taskSessions(t.id)).find((s) => queued(s.session_id).some((x) => x.id === req.params.itemId));
+    const term = await taskTerminal(t.id, { session: holds?.session_id });
     if (!term || term.unknown || term.dead) return noClaude(reply, term);
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
     const item = takeQueued(term.session, req.params.itemId);
     if (!item) return reply.code(404).send({ error: 'these words are not waiting any more — they went, or were taken back' });
     const r = await sayNow(t, term.session, item.text, item.images);
-    if (r.status !== 200) enqueueFirst(term.session, item); // not typed: back to the head of the queue, not lost
+    if (r.entered) logError('server', 'chat', 'words sent now may have reached Claude (tmux failed after Enter) — not typed again', item.text.slice(0, 200));
+    else if (r.status !== 200) enqueueFirst(term.session, item);
     return reply.code(r.status).send(r.body);
   });
 

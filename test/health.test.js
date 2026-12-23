@@ -2,7 +2,7 @@
 // the part of the auto memory that loads; the person's own files apart, CLAUDE.md of subfolders apart.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, renameSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { bin as fullPath } from '../src/bin-path.js';
@@ -505,4 +505,12 @@ test('CK-1132: a folder named in decomposed letters gives the memory\'s name in 
   assert.equal(await memoryHome(nfd), (await memoryHome(nfd)).normalize('NFC'));
   mkdirSync(join(nfd, '.git'));
   assert.equal(await memoryHome(nfd), (await memoryHome(nfd)).normalize('NFC'), 'the same for a repository');
+});
+
+test('CK-1162: a sentence that ends in an abbreviation with its own full stop gets no second full stop', async () => {
+  const { sentenceEnd } = await import('../public/js/health-rules.js');
+  assert.equal(sentenceEnd('70 min.'), '70 min.');
+  assert.equal(sentenceEnd('70k'), '70k.');
+  const page = readFileSync(new URL('../public/js/health-start.js', import.meta.url), 'utf8');
+  assert.match(page, /The norm:'\)\)\} \$\{esc\(sentenceEnd\(k\(d\.norm\)\)\)\}<\/div>/, 'Start set puts a full stop of its own after the norm');
 });

@@ -97,3 +97,42 @@ test('the fresh launches go by the time of the events, the borrowed moves by the
   const borrowed = plans.find((p) => /task_sessions|\bs\b/.test(p) && /idx_events_task/.test(p));
   assert.ok(borrowed, `the borrowed moves do not go through idx_events_task:\n${plans.join('\n')}`);
 });
+
+test('«Claude done» reads the moves of its week by their time, not the whole journal', async () => {
+  const { doneRuns } = await import('../src/claude-now.js');
+  const plans = plansOf(() => doneRuns(), () => [{ active: '[]', since: '2026-01-01 00:00:00' }]);
+  assert.equal(plans.length, 2);
+  for (const p of plans) {
+    assert.match(p, /SEARCH task_events USING INDEX idx_events_created/, p);
+    assert.doesNotMatch(p, /SCAN task_events/, p);
+  }
+});
+
+test('the dashboard does not turn the time of every event into the local one in SQL', async () => {
+  const { default: Fastify } = await import('fastify');
+  const app = Fastify();
+  await app.register((await import('../src/routes/dashboard.js')).default);
+  const seen = [];
+  const prepare = db.prepare;
+  db.prepare = function (sql) { seen.push(sql.replace(/\s+/g, ' ')); return prepare.call(this, sql); };
+  try { assert.equal((await app.inject('/api/dashboard?range=year')).statusCode, 200); } finally { db.prepare = prepare; await app.close(); }
+  const window = seen.filter((s) => /FROM task_events WHERE \+task_id IN/.test(s));
+  assert.equal(window.length, 1, 'one pass over the events of the window');
+  assert.doesNotMatch(window[0].split('FROM')[0], /localtime/);
+});
+
+test('the figures of the header, the dashboard and the projects read no row of a task', async () => {
+  const { default: Fastify } = await import('fastify');
+  const app = Fastify();
+  for (const r of ['dashboard', 'projects']) await app.register((await import(`../src/routes/${r}.js`)).default);
+  const seen = [];
+  const prepare = db.prepare;
+  db.prepare = function (sql) { seen.push(sql); return prepare.call(this, sql); };
+  try { for (const u of ['/api/stats', '/api/dashboard', '/api/projects']) assert.equal((await app.inject(u)).statusCode, 200, u); } finally { db.prepare = prepare; await app.close(); }
+  const counts = seen.filter((s) => /FROM tasks WHERE status = 'done'/.test(s) || /c_review_check/.test(s));
+  assert.ok(counts.length >= 6, `the counts were not met: ${counts.length}`);
+  for (const sql of counts) {
+    const p = plan(sql, ...Array(nParams(sql)).fill('-6 days'));
+    assert.match(p, /USING COVERING INDEX idx_tasks_figures/, `${sql}\n${p}`);
+  }
+});

@@ -30,9 +30,24 @@ this.run = clRefused;`, box);
   box.run({ status: 400 }, 'CK-1', 7, { done: true });
   assert.deepEqual(painted, [false], 'the card shows a tick the server did not take');
 });
-test('CK-846: a change of the list\'s width measures the items again', () => {
-  assert.match(drawer, /if \(w && w !== clWidth\) \{ clWidth = w; growChecklist\(\); \}/, 'long items stay cut after the card gets narrower');
-  assert.match(drawer, /typeof ResizeObserver === 'function'\) \{\n {2}new ResizeObserver[\s\S]{0,160}\.observe\(\$\('d-checklist'\)\)/, 'nothing watches the width of the list');
+test('CK-846/CK-1162: a change of the card\'s width measures the title and the items again, after the observer', () => {
+  const at = drawer.indexOf('let cardWidth = 0;');
+  const end = drawer.indexOf(".observe($('drawer-content'));\n}", at);
+  assert.ok(at > 0 && end > at, 'nothing watches the width of the card');
+  let seen; const frames = []; const done = [];
+  vm.runInNewContext(`${drawer.slice(at, end)}.observe($('drawer-content'));\n}`, {
+    Math, $: (id) => id, autoGrow: (el) => done.push(el), growChecklist: () => done.push('items'),
+    requestAnimationFrame: (f) => frames.push(f), ResizeObserver: class { constructor(f) { seen = f; } observe() {} },
+  });
+  const to = (width) => { seen([{ contentRect: { width } }]); };
+  to(0); // the card is hidden
+  assert.equal(frames.length, 0);
+  to(358);
+  assert.deepEqual(done, [], 'heights set inside the observer make the browser report a loop, and it lands in the error log');
+  frames.shift()();
+  assert.deepEqual(done, ['d-title', 'items'], 'the title or the items keep the height of the old width');
+  to(358.2);
+  assert.equal(frames.length, 0, 'the same width measures again');
 });
 test('CK-862: the note is drawn again only when it says something else', () => {
   const p = fnOf('function paintDescConflict(');

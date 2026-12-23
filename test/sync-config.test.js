@@ -112,3 +112,12 @@ test('posting the same config again does not backfill create_issue twice', async
   await post({ owner: '', repo: '' });
   db.exec('DELETE FROM sync_queue');
 });
+
+test('odd input of the sync settings and of the error list is not a 500', async () => {
+  for (const body of [{ owner: { toString: 1 } }, { repo: { toString: 1 } }]) {
+    const r = await app.inject({ method: 'POST', url: '/api/sync/config', payload: body });
+    assert.equal(r.statusCode, 400, r.body);
+    assert.equal(r.json().field, Object.keys(body)[0]);
+  }
+  for (const limit of ['1.5', '-5', '1e99', 'x']) assert.equal((await app.inject(`/api/errors?limit=${limit}`)).statusCode, 200, `limit=${limit}`);
+});

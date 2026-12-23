@@ -47,7 +47,7 @@ process.stdin.on('data', (s) => { if (String(s).includes('BYE')) process.exit(0)
   now = await import('../src/claude-now.js');
   db.prepare('INSERT INTO projects (slug, prefix, name, next_task_no, path) VALUES (?,?,?,?,?)').run('res', 'RES', 'Resume', 8, folder);
   const pid = db.prepare("SELECT id FROM projects WHERE slug = 'res'").get().id;
-  for (const n of [1, 2, 3, 4, 5, 6, 7]) db.prepare("INSERT INTO tasks (project_id, task_no, title, status) VALUES (?, ?, 'T', 'todo')").run(pid, n);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 88]) db.prepare("INSERT INTO tasks (project_id, task_no, title, status) VALUES (?, ?, 'T', 'todo')").run(pid, n);
   app = Fastify();
   await app.register((await import('../src/routes/system.js')).default);
   await app.register((await import('../src/routes/tasks.js')).default);
@@ -327,4 +327,31 @@ test('the board\'s Stop keeps the session from the automation until the person\'
   const close = await app.inject({ method: 'DELETE', url: '/api/tasks/RES-11/terminal' });
   assert.equal(close.statusCode, 200, close.body);
   assert.equal(resume.heldByPerson(ksid), false, 'closing the screen of a Claude killed from outside kept the board from going on with it');
+});
+
+// queue's look that came between the two took the terminal for closed for good — the words went without a trace
+test('words waiting for a killed Claude live through «Continue»', { skip }, async () => {
+  const queue = await import('../src/chat-queue.js');
+  const up = await post({ mode: 'board', project: 'res', keys: ['RES-88'], text: 'Do RES-88', permission: 'auto' });
+  assert.equal(up.statusCode, 200, up.body);
+  const sid = up.json().session;
+  const first = await until(() => entries().find((e) => e.argv?.includes(sid)), 'the first Claude to start');
+  queue.setQueueDeps({ timer: false, atPrompt: async () => 'gone' }); // looks go one right after another below; whether the terminal is there tmux says
+  try {
+    const task = db.prepare('SELECT id FROM tasks WHERE task_no = 88').get().id;
+    queue.enqueue(sid, task, 'the words that waited');
+    process.kill(first.pid, 'SIGTERM');
+    await until(async () => (await terminal('RES-88')).dead, 'the terminal to die');
+    let going = true;
+    const looks = (async () => { while (going) { await queue.queueTick(); await new Promise((r) => { setImmediate(r); }); } })();
+    const go = await post({ mode: 'board', project: 'res', keys: ['RES-88'], resume: sid });
+    going = false;
+    await looks;
+    assert.equal(go.json().resumed, true, go.body);
+    assert.deepEqual(queue.queued(sid).map((x) => x.text), ['the words that waited']);
+    // closed for good, the terminal still takes them along
+    await phantom.phantomStop(sid);
+    await queue.queueTick();
+    assert.deepEqual(queue.queued(sid), []);
+  } finally { queue.setQueueDeps(null); queue.clearQueues(); }
 });

@@ -100,3 +100,11 @@ test('the meanings that used to collide keep their own keys', () => {
     assert.deepEqual(oks, oks.map(() => 'Archive'), `${file}: the button that confirms archiving is the verb`);
   }
 });
+
+test('CK-1162: a label for screen readers in index.html is translated like the title beside it', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const core = readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8');
+  const labels = [...html.matchAll(/<[a-z]+ id="([\w-]+)"[^>]*aria-label="([A-Z][^"]*)"/g)];
+  assert.ok(labels.length, 'no labelled element found — the check looks at nothing');
+  for (const [, id, text] of labels) assert.ok(core.includes(`set('#${id}', 'ariaLabel', '${text}')`), `#${id}: a Russian board reads out «${text}»`);
+});

@@ -463,7 +463,7 @@ function attachProjDnd(el) {
     el.parentNode.insertBefore(src, after ? el.nextSibling : el);
     const slugs = [...document.querySelectorAll(`.proj[data-category="${CSS.escape(el.dataset.category)}"]`)]
       .map((x) => x.dataset.slug);
-    await api('POST', '/api/projects/reorder', { slugs });
+    try { await api('POST', '/api/projects/reorder', { slugs }); } catch (err) { renderSidebar(); styledAlert(refusalLine('Not moved', err, tr)); return; }
     await refresh();
   });
 }
@@ -514,7 +514,7 @@ export function switchProject(dir) {
 }
 
 async function togglePin(p) {
-  await api('PATCH', `/api/projects/${seg(p.slug)}`, { pinned: p.pinned ? 0 : 1 });
+  try { await api('PATCH', `/api/projects/${seg(p.slug)}`, { pinned: p.pinned ? 0 : 1 }); } catch (e) { styledAlert(refusalLine('Not saved', e, tr)); return; }
   await refresh();
 }
 
@@ -592,7 +592,7 @@ export function styledPrompt(title, { placeholder = '', okLabel = 'OK', onSubmit
   const close = overlayLayer(overlay);
   const submit = async () => {
     const v = input.value.trim();
-    if (!v) return;
+    if (!v || okBtn.disabled) return;
     okBtn.disabled = true;
     try { await onSubmit(v); close(); }
     catch (e) { errEl.textContent = errorLine('Did not work out', e, tr); errEl.classList.remove('hidden'); okBtn.disabled = false; }
@@ -658,7 +658,7 @@ async function adoptFolder(name) {
 }
 async function archiveMissing(slug, name) {
   if (!await styledConfirm(`${tr('The project folder')} "${name}" ${tr('is gone from disk. Archive the project? Tasks are kept.')}`, { okLabel: tr('Archive') })) return;
-  await api('PATCH', `/api/projects/${seg(slug)}`, { archived: 1 });
+  try { await api('PATCH', `/api/projects/${seg(slug)}`, { archived: 1 }); } catch (e) { styledAlert(refusalLine('Could not archive the project', e, tr)); return; }
   if (state.slug === slug) state.slug = null;
   await refresh();
 }

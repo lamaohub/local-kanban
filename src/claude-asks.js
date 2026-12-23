@@ -28,7 +28,6 @@ export const ASK_LIFETIME_MS = HOOK_WAIT_MS - 60_000;
 // predecessor got the answer — the predecessor's socket died on the way — still finds it.
 const ANSWER_KEEP_MS = 60_000;
 const INPUT_MAX = 256 * 1024;
-const TEXT_MAX = 4000;
 
 const asks = new Map();     // id → ask
 const answered = new Map(); // id → decision, for ANSWER_KEEP_MS after it went out
@@ -165,7 +164,14 @@ function deliver(a) {
 }
 
 const NOTE_MAX = 8000; // Claude Code takes a note up to 8192
-const str = (v, max = TEXT_MAX) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+// without its end, while the chat showed it whole. As long as a chat message may be; a longer one is refused, by the
+// page before it is sent (ANSWER_MAX of ask-rules.js)
+export const ANSWER_MAX = 14336;
+const str = (v, max = ANSWER_MAX) => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (t.length > max) throw new Error(`too long: at most ${max} characters`);
+  return t;
+};
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /* The person's answer → the hook's decision as Claude Code reads it (`hookSpecificOutput.decision`).
@@ -191,7 +197,7 @@ export function decisionFor(a, body) {
     const text = isObj(q) && typeof q.question === 'string' ? q.question : null;
     if (text === null) continue;
     const v = Object.hasOwn(given, text) ? given[text] : undefined;
-    const picked = (Array.isArray(v) ? v : [v]).map((x) => str(x, 1000)).filter(Boolean);
+    const picked = (Array.isArray(v) ? v : [v]).map((x) => str(x)).filter(Boolean);
     if (!picked.length) throw new Error(`no answer to "${text.slice(0, 80)}"`);
     if (!q.multiSelect && picked.length > 1) throw new Error(`"${text.slice(0, 80)}" takes one answer`);
     answers[text] = picked.join(', ');

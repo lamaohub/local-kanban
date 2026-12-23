@@ -1,9 +1,9 @@
 
 import { wholeAnswer } from './term-delta.js';
 import { lookPause, timed } from './look-pace.js';
-import { WORKING, buildSelect, canMoveTo, clearSelection, closeOpenSelect, colSort, labelChip, moveBlocked, revealCard, scheduleDrawLinks, selVal, selectTasks, selectedIds, setScrollToNewCardId, taskIsNoclaude } from './board.js';
+import { WORKING, buildSelect, canMoveTo, clearSelection, closeOpenSelect, colSort, labelChip, moveBlocked, revealCard, scheduleDrawLinks, selVal, selectTasks, selectedIds, setScrollToNewCardId, shownTasks, taskIsNoclaude } from './board.js';
 import { $, ALL, statusesFor, LABEL_COLORS, LABEL_SELECTABLE, PRI_LEVELS, TITLE_LABEL_WORDS, api, apiBlob, dropUnsaved, esc, ghSyncOn, ic, noteUnsaved, retryUnsaved, seg, state, tr } from './core.js';
-import { columnComparator, DEFAULT_SORT } from './order.js';
+import { DEFAULT_SORT, slotPositions } from './order.js';
 import { mountChat } from './chat.js';
 import { startModel } from './chat-models.js';
 import { getSetting, openSettingsModal, plural, setClaudeView } from './settings.js';
@@ -14,7 +14,7 @@ import { canRetry, changedFields, createCommentKeys, createRefusedTyped, createT
 import { renderAsks } from './asks.js';
 import { stillOpen } from './review-rules.js';
 import { wireTermCopy } from './term-copy.js';
-import { termSuggestion, withPath } from './term-input-rules.js';
+import { answerField, termSuggestion, withPath } from './term-input-rules.js';
 import { otherBoardLine, termControls } from './term-owner-rules.js';
 import { holdUntil, reprinted } from './term-reprint.js';
 import { localStore } from './store.js';
@@ -585,6 +585,7 @@ function renderWorkTabs(t) {
   if (termKey !== t.key) { termScreen = null; termFollow = true; }
   workKey = t.key;
   termKey = term ? t.key : null;
+  termField?.show(termKey);
   termInfo = term;
   const live = term && !term.dead ? '<span class="term-dot" aria-hidden="true"></span>' : '';
   $('d-tabs').innerHTML = '<div class="dash-range" role="tablist">'
@@ -623,6 +624,7 @@ export const TERM_KEYS = [
   { key: 'BTab', label: '⇧Tab', title: 'Shift+Tab — switch the permission mode' },
 ];
 let termKey = null;
+let termField = null;
 let termActivity = null;
 function hintCardTerm() {
   setTermHint($('term-input'), { key: termKey, status: drawerTask?.key === termKey ? drawerTask.status : null, activity: termActivity });
@@ -913,7 +915,7 @@ async function termSend(body) {
   termPressed = false;
   if (selectingIn($('term-screen'))) globalThis.document.getSelection().removeAllRanges();
   try {
-    await api('POST', `/api/tasks/${seg(key)}/terminal`, body, { quiet: true });
+    await api('POST', `/api/tasks/${seg(key)}/terminal`, { ...body, session: termInfo.session }, { quiet: true });
   } catch (e) {
     const r = refusalText(e);
     if (r.gone) sayRefused(e, key);
@@ -931,8 +933,9 @@ async function termSend(body) {
 async function termStop() {
   const key = termKey;
   if (!key || !termInfo) return;
+  const { session } = termInfo;
   if (!termInfo.dead && !await styledConfirm(tr('Stop Claude? What it is doing now stops at once.'), { okLabel: tr('Stop'), danger: true })) return;
-  try { await api('DELETE', `/api/tasks/${seg(key)}/terminal`, undefined, { quiet: true }); } catch (e) { if (e?.status !== 404) { styledAlert(refusalLine('Could not stop Claude', e, tr)); return; } }
+  try { await api('DELETE', `/api/tasks/${seg(key)}/terminal?session=${seg(session)}`, undefined, { quiet: true }); } catch (e) { if (e?.status !== 404) { styledAlert(refusalLine('Could not stop Claude', e, tr)); return; } }
   if (key !== state.drawerKey) return;
   termInfo = null;
   termKey = null;
@@ -1094,15 +1097,13 @@ export function initTerminal() {
   const input = $('term-input');
   input.placeholder = tr('Answer Claude…');
   input.title = tr('Answer Claude… (↵ sends, ⇧↵ — new line)');
-  const send = async () => {
-    const text = input.value;
-    if (await termSend(text ? { text, key: 'Enter' } : { key: 'Enter' })) { input.value = ''; growTermInput(input); }
-  };
+  termField = answerField(input, { post: termSend, grow: growTermInput });
+  const send = () => termField.send();
   input.onkeydown = (e) => {
     if (takeTermHint(e, input)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   };
-  input.oninput = () => growTermInput(input);
+  input.oninput = () => termField.typed();
   wireTermImages(input, () => termKey);
   $('term-send').onclick = send;
   $('term-to-chat').innerHTML = ic('chat', 15);
@@ -1241,12 +1242,14 @@ export function growChecklist() {
   const heights = tas.map((ta) => ta.scrollHeight + ta.offsetHeight - ta.clientHeight);
   tas.forEach((ta, i) => { ta.style.height = `${heights[i]}px`; });
 }
-let clWidth = 0;
+let cardWidth = 0;
 if (typeof ResizeObserver === 'function') {
   new ResizeObserver((entries) => {
     const w = Math.round(entries[0]?.contentRect.width || 0);
-    if (w && w !== clWidth) { clWidth = w; growChecklist(); }
-  }).observe($('d-checklist'));
+    if (!w || w === cardWidth) return;
+    cardWidth = w;
+    requestAnimationFrame(() => { autoGrow($('d-title')); growChecklist(); });
+  }).observe($('drawer-content'));
 }
 
 const clItemHTML = (c) => `<div class="cl-item${c.done ? ' done' : ''}" data-id="${c.id}">`
@@ -1644,16 +1647,16 @@ function syncDrawerToCursor() {
 export async function kbMoveCard(dr, dc) {
   const t = state.tasks.find((x) => x.id === state.kbCursor);
   if (!t) return;
+  let patch;
   if (dr) {
     if (colSort(t.status) !== DEFAULT_SORT) return;
-    const sorted = state.tasks.filter((x) => x.status === t.status).sort(columnComparator(DEFAULT_SORT));
+    const body = $('board').querySelector(`.card[data-id="${t.id}"]`)?.closest('.col-body');
+    if (!body) return;
+    const sorted = shownTasks(body);
     const ri = sorted.findIndex((x) => x.id === t.id);
-    const ti = Math.max(0, Math.min(sorted.length - 1, ri + dr));
-    if (ti === ri) return;
-    const others = sorted.filter((x) => x.id !== t.id);
-    const prev = others[ti - 1]?.position ?? 0;
-    const next = others[ti]?.position ?? prev + 2;
-    await api('PATCH', `/api/tasks/${seg(t.id)}`, { position: (prev + next) / 2 });
+    const over = sorted[ri + dr];
+    if (!over || over.priority !== t.priority || Boolean(over.pinned) !== Boolean(t.pinned)) return; // the edge of its priority: nowhere to step
+    patch = { position: slotPositions(shownTasks(body, [t]), ri + dr, [t]).get(t.id) };
   } else if (dc) {
     const cols = kbColumns();
     const ci = cols.findIndex((c) => c.status === t.status);
@@ -1663,8 +1666,12 @@ export async function kbMoveCard(dr, dc) {
     if (nci < 0 || nci >= cols.length) return;
     const target = cols[nci].status;
     if (!canMoveTo(t.status, target, t)) return;
-    await api('PATCH', `/api/tasks/${seg(t.id)}`, { status: target });
+    patch = { status: target };
   } else return;
+  try { await api('PATCH', `/api/tasks/${seg(t.key)}`, patch, { quiet: true }); } catch (e) {
+    if (e?.offline) queueTaskEdit(t.key, patch); else sayRefused(e, t.key);
+    return;
+  }
   await refresh();
   setKbCursor(t.id);
 }
@@ -1691,10 +1698,18 @@ export function openDrawer(key, { quiet = false } = {}) {
   const my = ++openSeq;
   state.openingKey = key;
   markSelectedCard(key);
-  if (autosaveTimer && state.drawerKey && state.drawerKey !== key) { clearTimeout(autosaveTimer); autosaveTimer = null; doAutosave(); }
+  flushPendingEdit();
   if (state.drawerKey !== key) flushChecklistSaves();
-  api('GET', `/api/tasks/${seg(key)}`, undefined, { quiet: true }).then((t) => {
+  // old text into the fields, the edit's own answer then moved the snapshot past it, and the next click in the card sent the
+  // old text over the saved one
+  const read = () => api('GET', `/api/tasks/${seg(key)}`, undefined, { quiet: true });
+  const onWay = editInTurn.pending(key);
+  (onWay ? onWay.then(read) : read()).then((t) => {
     if (my !== openSeq) return;
+    // into this very one — sent, and the card is read again after it
+    const typed = flushPendingEdit();
+    if (typed && state.drawerKey === t.key) { typed.finally(() => { if (my === openSeq) openDrawer(key, { quiet }); }); return; }
+    leaveNewForm();
     state.openingKey = null;
     state.drawerKey = t.key;
     state.drawerProject = null;
@@ -1756,8 +1771,28 @@ export function openDrawer(key, { quiet = false } = {}) {
   });
 }
 
+/** An edit of the open task still waiting for its pause goes now: the fields are about to show something else. Its promise,
+    or null when nothing waited. A form «+» has no task yet — `leaveNewForm`. */
+function flushPendingEdit() {
+  if (!autosaveTimer || !state.drawerKey) return null;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = null;
+  return doAutosave();
+}
+const leftForms = new Map(); // form number → { body, pend } as it was left
+function leaveNewForm() {
+  if (state.drawerKey || !drawerShown() || (creatingForm !== newFormId && !unsentCreates.has(newFormId))) return;
+  const left = { body: formToSave(), pend: [...pendingAttachments] };
+  const job = unsentCreates.get(newFormId);
+  if (job) unsentCreates.set(newFormId, { body: { ...job.body, ...left.body }, pend: left.pend });
+  else leftForms.set(newFormId, left);
+}
+
 export function openDrawerNew(status = 'backlog') {
   endLeave();
+  flushPendingEdit();
+  flushChecklistSaves();
+  leaveNewForm();
   if (selectedIds.size) clearSelection();
   openSeq++; state.openingKey = null;
   state.drawerKey = null;
@@ -1804,6 +1839,11 @@ export function openDrawerNew(status = 'backlog') {
   $('d-preview').classList.add('hidden');
   paintPick(null);
   renderEpic(null);
+  // its branch opened attempts and requests on it, and the banner of its two descriptions put its text into the new task
+  $('d-profile').classList.add('hidden');
+  renderBranchRow(null);
+  descOutside = false;
+  paintDescConflict();
   $('drawer').classList.remove('hidden');
   holdBack();
   applyCommentDraft(null);
@@ -1938,7 +1978,9 @@ export function closeDrawer() {
   leaveSmoothly();
   dropBack();
   setDrawerFull(false, { quiet: true });
-  if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; if (state.drawerKey) doAutosave(); }
+  flushPendingEdit();
+  leaveNewForm();
+  clearTimeout(autosaveTimer); autosaveTimer = null;
   flushChecklistSaves();
   closeDrawerMenu();
   closeReturnPop();
@@ -2080,6 +2122,8 @@ function openLinkPicker(rel, key) {
   linkPicker = { key, close };
   const fail = (m) => { errEl.textContent = m; errEl.classList.remove('hidden'); };
   const picker = { close, fail, drop: (k) => { pool = pool.filter((t) => t.key !== k); render(); } };
+  let busy = false;
+  const once = async (fn) => { if (busy) return; busy = true; try { await fn(); } finally { busy = false; } };
   async function link(otherKey) {
     try { const links = await api('POST', `/api/tasks/${seg(key)}/links`, { key: otherKey, rel }); if (key === state.drawerKey) renderDrawerLinks(links); }
     catch (e) { linkRefused(e, key, otherKey, picker); return; }
@@ -2111,9 +2155,9 @@ function openLinkPicker(rel, key) {
     if (q) html += `<div class="lp-opt lp-create" data-create="1">+ ${tr('Create')} "${esc(q)}"</div>`;
     if (!html) html = `<div class="lp-empty">${tr('nothing found')}</div>`;
     results.innerHTML = html;
-    results.querySelectorAll('.lp-opt[data-key]').forEach((o) => { o.onclick = () => link(o.dataset.key); });
+    results.querySelectorAll('.lp-opt[data-key]').forEach((o) => { o.onclick = () => once(() => link(o.dataset.key)); });
     const cr = results.querySelector('[data-create]');
-    if (cr) cr.onclick = () => create(input.value.trim());
+    if (cr) cr.onclick = () => once(() => create(input.value.trim()));
     activeIdx = opts().length ? 0 : -1;
     highlight();
   }
@@ -2125,7 +2169,7 @@ function openLinkPicker(rel, key) {
     else if (e.key === 'Enter') {
       e.preventDefault();
       if (activeIdx >= 0 && its[activeIdx]) its[activeIdx].click();
-      else { const q = input.value.trim(); if (q) create(q); }
+      else { const q = input.value.trim(); if (q) once(() => create(q)); }
     }
   });
   render();
@@ -2886,7 +2930,9 @@ async function createTask(formId, body, pend) {
   try {
     created = await api('POST', '/api/tasks', body);
   } catch (e) {
-    if (canRetry(e)) queueCreate(formId, body, pend);
+    const left = leftForms.get(formId);
+    leftForms.delete(formId);
+    if (canRetry(e)) queueCreate(formId, { ...body, ...left?.body }, left?.pend ?? pend);
     if (formId === newFormId) { // the form is still the one typed into: it says why, and waits for a pause
       createFailedForm = formId;
       showSaveNote(createRefusedText(e), e);
@@ -2914,8 +2960,17 @@ async function createTask(formId, body, pend) {
     buildStatusSelect(selVal('d-status'), false, drawerLabels.includes('noclaude'));
     renderDrawerLinks([]);
     renderIssueRow(created);
+    renderTaskProfile(created);
     drawTimeline(created);
     renderLaunchButtons({ ...created, status: selVal('d-status'), labels: drawerLabels });
+    scheduleAutosave();
+  }
+  const left = here ? null : leftForms.get(formId);
+  leftForms.delete(formId);
+  if (left) {
+    const rest = changedFields(left.body, fieldsSnapshot(created));
+    if (Object.keys(rest).length) { queueTaskEdit(created.key, rest); retryUnsaved(); }
+    pend = left.pend;
   }
   const shots = here ? [...pendingAttachments] : pend;
   for (const p of shots) await uploadAttachment(p.blob, created.key, { keep: true });

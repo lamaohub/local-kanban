@@ -57,6 +57,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_proj_status ON tasks(project_id, status);
 CREATE INDEX IF NOT EXISTS idx_tasks_proj_status_blocked ON tasks(project_id, status, blocked);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_proj_no ON tasks(project_id, task_no);
 CREATE INDEX IF NOT EXISTS idx_tasks_done_at ON tasks(done_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_figures ON tasks(project_id, status, done_at, labels, blocked, work_seconds, created_at);
 CREATE TABLE IF NOT EXISTS task_comments (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS task_events (
 CREATE INDEX IF NOT EXISTS idx_events_task ON task_events(task_id);
 CREATE INDEX IF NOT EXISTS idx_events_created ON task_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_events_session ON task_events(session_id, id);
+
 CREATE TABLE IF NOT EXISTS task_links (
   task_id        INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   linked_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -118,6 +120,7 @@ CREATE TABLE IF NOT EXISTS task_launches (
   event_id  INTEGER PRIMARY KEY REFERENCES task_events(id) ON DELETE CASCADE,
   via       TEXT NOT NULL  -- board | terminal | desktop
 );
+
 CREATE TABLE IF NOT EXISTS typed_moves (
   event_id  INTEGER PRIMARY KEY REFERENCES task_events(id) ON DELETE CASCADE,
   kind      TEXT NOT NULL  -- typed | typed-undone | settled
@@ -148,6 +151,7 @@ CREATE TABLE IF NOT EXISTS task_prs (
   checked_at  TEXT NOT NULL DEFAULT (datetime('now')),
   head        TEXT
 );
+
 -- launch profile; «Take this one» makes its copy the task's (task_worktrees). Attempt 1 is the task's first copy.
 CREATE TABLE IF NOT EXISTS task_attempts (
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -179,7 +183,6 @@ CREATE TABLE IF NOT EXISTS session_profiles (
   profile_id  INTEGER,
   third_party INTEGER NOT NULL DEFAULT 0
 );
-
 -- import of the same archive skips what is already here. Local-only; goes with the task.
 CREATE TABLE IF NOT EXISTS imported_tasks (
   source   TEXT NOT NULL,
@@ -306,6 +309,7 @@ CREATE TABLE IF NOT EXISTS task_plans (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_task ON task_plans(task_id, version);
+
 CREATE TABLE IF NOT EXISTS epic_batches (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   epic_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

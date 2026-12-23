@@ -117,6 +117,7 @@ test('the light theme reads: dark text, a secondary text of AA contrast, borders
 test('the bottom of the Terminal tab sticks to the edge of the card, and its screen has the round corners (CK-625, CK-626)', () => {
   assert.match(rule('.term-dock'), /position:\s*sticky;\s*bottom:\s*-14px/, 'the links, keys and answer box scroll away with the card');
   assert.match(rule('.term-dock'), /background:\s*var\(--panel\)/, 'lines of the card show through the stuck bottom');
+  assert.match(rule('.term-dock'), /z-index:\s*6;/, 'CK-1162: the sticky tabs of the card (6) slide over the keys and the answer');
   assert.match(rule('#term-block:not(.hidden)'), /display:\s*contents/, 'the sticky bottom is held by a parent as tall as the terminal');
   assert.match(rule('.term-screen'), /border-radius:\s*16px/, 'the terminal screen has the small corners again');
 });

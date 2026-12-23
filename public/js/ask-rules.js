@@ -89,8 +89,14 @@ export function questionsOf(a) {
 /** The answer the board sends: {behavior, message?, answers?}. `form` is what the person filled in —
     {reason} for a permission or a plan, {reason, picks: [{checked: [values], other}]} for a question, one pick
     per question of `questionsOf`. Throws an English message (it has a translation) when the answer is not complete. */
+export const ANSWER_MAX = 14336;
+export const ANSWER_NOTE_MAX = 8000;
+const fits = (s, max = ANSWER_MAX) => {
+  if (s.length > max) throw new Error('The answer is too long — send it as a message in the chat instead');
+  return s;
+};
 export function answerBody(a, allow, form = {}) {
-  const reason = String(form.reason || '').trim();
+  const reason = fits(String(form.reason || '').trim());
   if (!allow) return reason ? { behavior: 'deny', message: reason } : { behavior: 'deny' };
   if (a.kind !== 'question') return { behavior: 'allow' };
   if (reason) throw new Error('The line at the bottom goes with Decline — put a note under a question to answer with it');
@@ -102,13 +108,13 @@ export function answerBody(a, allow, form = {}) {
     const chosen = [];
     for (const v of p.checked || []) {
       if (v !== OTHER) { chosen.push(v); continue; }
-      const own = String(p.other || '').trim();
+      const own = fits(String(p.other || '').trim());
       if (!own) throw new Error('Write your own answer or pick an option');
       chosen.push(own);
     }
     if (!chosen.length) throw new Error('Answer every question');
     answers[q.question] = q.multiSelect ? chosen : chosen[0];
-    const note = String(p.note || '').trim();
+    const note = fits(String(p.note || '').trim(), ANSWER_NOTE_MAX);
     if (note) annotations[q.question] = { notes: note };
   });
   // the notes go to Claude Code as its own form sends them: `annotations` by question → {notes}

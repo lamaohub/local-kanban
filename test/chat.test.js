@@ -311,6 +311,38 @@ test('words tmux failed on after Enter are never typed again; before Enter they 
   } finally { queue.setQueueDeps(null); queue.clearQueues(); }
 });
 
+// The look went on with the old one — it typed the next words in their place, and the rest went with the list
+test('words sent «now» and refused while the queue looks at the terminal are neither lost nor overtaken', async () => {
+  const said = [];
+  let look = null; // the look at the prompt, held until the test lets it go
+  queue.setQueueDeps({ atPrompt: () => (look ? look.p : Promise.resolve('idle')), gone: async () => false, task: (id) => ({ id }), timer: false,
+    say: async (t, s, b) => { said.push(b.text); return { ok: true }; } });
+  try {
+    const { id } = queue.enqueue(SID, 7, 'first');
+    queue.enqueue(SID, 7, 'second');
+    await queue.queueTick(1000);
+    look = {};
+    look.p = new Promise((r) => { look.done = r; });
+    const tick = queue.queueTick(4000);
+    queue.enqueueFirst(SID, queue.takeQueued(SID, id)); // «now», refused (a question on the screen)
+    look.done('idle');
+    await tick;
+    look = null;
+    assert.deepEqual([...said, ...queue.queued(SID).map((x) => x.text)], ['first', 'second']);
+    for (let i = 0; i < 6; i++) await queue.queueTick(7000 + i * 2500);
+    assert.deepEqual(said, ['first', 'second']);
+    // and words taken back under the look are no failure of it
+    const only = queue.enqueue(SID, 7, 'third');
+    look = {};
+    look.p = new Promise((r) => { look.done = r; });
+    const other = queue.queueTick(40_000);
+    queue.takeQueued(SID, only.id);
+    look.done('busy');
+    await other;
+    assert.deepEqual(queue.queued(SID), []);
+  } finally { queue.setQueueDeps(null); queue.clearQueues(); }
+});
+
 test('«Send again» and «Back to the field» of the chat: the words come back whole, with their pictures', async () => {
   const pic = db.prepare("INSERT INTO task_attachments (task_id, file, mime) VALUES (?, 'back.png', 'image/png')").run(taskId).lastInsertRowid;
   queue.setQueueDeps({ timer: false });

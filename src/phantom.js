@@ -12,7 +12,7 @@ import { claudeConfigFile, DATA_DIR, PORT, tmuxSocket } from './config.js';
 import { readRegistry, stateOf, screenState } from './claude-live.js';
 import { waitsOwnWork } from './own-wait.js';
 import { isCheck } from './review-check.js';
-import { clearKeys, inField, promptBox, tallBox, undim } from './prompt-box.js';
+import { clearKeys, inField, promptBox, tallBox, typeable, undim } from './prompt-box.js';
 import { HOOK_TIMEOUT_S, hookCommand, isOurs } from './claude-hooks.js';
 import { boardKb, readSettings } from './claude-settings.js';
 import { mcpArgs, modelFor, settingsFile } from './profiles.js';
@@ -105,8 +105,8 @@ function run(cmd, args, cwd, timeout = 8000, env = cleanEnv(), input = undefined
   noteTmuxCall(args); // every run here with `-L` is tmux
   return new Promise((resolve) => {
     if (!cmd) { resolve({ err: new Error('tmux is not installed'), out: '', text: '' }); return; }
-    const child = execFile(cmd, args, { cwd, env, timeout, maxBuffer: 4 * 1024 * 1024 },
-      (err, out, errOut) => resolve({ err, out: String(out || ''), text: `${out || ''}${errOut || ''}`.trim() }));
+    const child = execFile(cmd, args, { cwd, env, timeout, maxBuffer: 32 * 1024 * 1024 },
+      (err, out, errOut) => resolve({ err, out: String(out || ''), text: `${out || ''}${errOut || ''}`.trim(), why: String(errOut || '').trim() }));
     if (input !== undefined) {
       child.stdin.on('error', () => {}); // tmux gave up before reading it: its own answer says why
       child.stdin.end(input);
@@ -248,17 +248,12 @@ export async function nudgeLostExit(sid, st, read, kill = process.kill.bind(proc
   return (await read()) || st;
 }
 
-/** {dead, exit, cols, pid, server} of the session's pane — dead: Claude has exited, the pane keeps its last
-    screen; cols: the width of its window; pid: the program in it (Claude itself: tmux runs it without a
-    shell); server: the tmux server — or null. */
-export async function phantomState(sid) {
-  if (!SESSION_ID_RE.test(sid)) return null;
-  return nudgeLostExit(sid, await readState(sid), () => readState(sid));
-}
-
+const NO_SESSION = /can't find (session|window|pane)/i;
 const NO_PANE = /can't find (session|window|pane)|no current target|no server running|error connecting to|tmux is not installed/i;
-/** phantomState for the question "is the board's terminal of this session gone": null only on tmux's own word that
-    there is no such session (or no tmux server at all); a tmux that did not answer gives `{dead: false, unknown: true}`. */
+/** {dead, exit, cols, pid, server} of the session's pane — dead: Claude has exited, the pane keeps its last screen; cols:
+    the width of its window; pid: the program in it (Claude itself: tmux runs it without a shell); server: the tmux server.
+    null only on tmux's own word that there is no such session (or no tmux server at all); a tmux that did not answer
+    gives `{dead: false, unknown: true}`. */
 export function phantomPane(sid) {
   if (!SESSION_ID_RE.test(sid)) return Promise.resolve(null);
   // a look at the whole view of the session still in flight holds the state of its pane too: the chat and the card's
@@ -333,16 +328,47 @@ export function wrapsIn(screen, joined) {
 
 export function phantomView(sid, lines = SCREEN_LINES) {
   if (!SESSION_ID_RE.test(sid)) return Promise.resolve(null);
-  return sharedLook(`view ${sid} ${lines}`, () => readView(sid, lines));
+  return sharedLook(`view ${sid} ${lines}`, () => gatherView(sid, lines));
 }
-async function readView(sid, lines) {
+const GATHER_MS = 8;
+const GATHER_MAX = 12;
+let gathering = []; // [{sid, lines, resolve, reject}] — looks waiting for the call to go
+function gatherView(sid, lines) {
+  return new Promise((resolve, reject) => {
+    gathering.push({ sid, lines, resolve, reject });
+    if (gathering.length === 1) setTimeout(sendGathered, GATHER_MS);
+  });
+}
+function sendGathered() {
+  const looks = gathering;
+  gathering = [];
+  for (let i = 0; i < looks.length; i += GATHER_MAX) {
+    const part = looks.slice(i, i + GATHER_MAX);
+    readViews(part).then((views) => part.forEach((l, k) => l.resolve(views[k])), (e) => part.forEach((l) => l.reject(e)));
+  }
+}
+const readView = async (sid, lines) => (await readViews([{ sid, lines }]))[0];
+/** The views of several sessions in one call to tmux, in the order asked. tmux stops at the first session it refuses: what
+    it printed before is whole, the refusal is that one's, and the ones after a session that is gone are asked again. */
+async function readViews(looks) {
   const cut = `kb-cut-${randomUUID()}`;
-  const mark = ['display-message', '-p', '-t', pane(sid), cut];
-  const r = await tmux(['list-panes', '-t', pane(sid), '-F', STATE_FORMAT], mark,
-    ['capture-pane', '-p', '-S', `-${lines}`, '-t', pane(sid)], mark,
-    ['capture-pane', '-p', '-J', '-S', `-${lines}`, '-t', pane(sid)]);
-  if (r.err) return NO_PANE.test(`${r.text} ${r.err.message}`) || SERVER_GONE.test(r.text) ? null : unknownPane(`${r.text} ${r.err.message}`);
-  const [state, screen, joined] = r.out.split(`${cut}\n`);
+  const mark = (sid) => ['display-message', '-p', '-t', pane(sid), cut];
+  const r = await tmux(...looks.flatMap(({ sid, lines }, i) => [...(i ? [mark(looks[i - 1].sid)] : []),
+    ['list-panes', '-t', pane(sid), '-F', STATE_FORMAT], mark(sid),
+    ['capture-pane', '-p', '-S', `-${lines}`, '-t', pane(sid)], mark(sid),
+    ['capture-pane', '-p', '-J', '-S', `-${lines}`, '-t', pane(sid)]]));
+  const said = r.out.split(`${cut}\n`); // the state, the screen and the joined screen of each, in turn
+  const whole = r.err ? Math.floor((said.length - 1) / 3) : looks.length;
+  const views = await Promise.all(looks.slice(0, whole).map(({ sid }, i) => viewOf(sid, said.slice(i * 3, i * 3 + 3))));
+  if (!r.err) return views;
+  const words = `${r.why ?? ''} ${r.err.message}`; // not `text`: it holds the screens, and a screen may show these very words
+  const refused = NO_PANE.test(words) || SERVER_GONE.test(words) ? null : unknownPane(words);
+  const rest = looks.slice(whole + 1);
+  // no server, or one that does not answer: the same word for all of them, not a call each
+  const others = rest.length && NO_SESSION.test(words) ? await readViews(rest) : rest.map(() => (refused ? { ...refused } : null));
+  return [...views, refused, ...others];
+}
+async function viewOf(sid, [state, screen, joined]) {
   if (joined === undefined) return null;
   const st = await nudgeLostExit(sid, paneState(state), () => readState(sid));
   const text = screen.replace(/\s+$/, '');
@@ -359,7 +385,7 @@ let bufNo = 0;
 async function pasteText(sid, text, bracketed = true) {
   const buf = `${sessionName(sid)}-${++bufNo}`;
   const r = await run(tmuxBin(), tmuxArgv([['load-buffer', '-b', buf, '-'], ['paste-buffer', ...(bracketed ? ['-p'] : []), '-r', '-d', '-b', buf, '-t', pane(sid)]]),
-    undefined, 8000, cleanEnv(), text.replace(/\r\n?/g, '\n'));
+    undefined, 8000, cleanEnv(), typeable(text));
   if (r.err) await tmux(['delete-buffer', '-b', buf]); // the pane is gone: the text does not stay in tmux
   return r;
 }
@@ -419,7 +445,8 @@ async function fieldUntil(sid, ok) {
 /** Type the chat's `text` (and pictures `images`, paths) into Claude's field and send it: {err: null} — sent;
     {refused: 'no-box'|'not-typed'|'not-sent'}; {err, text} — tmux refused; with `entered: true` once Enter may have gone,
     so the words may have reached Claude and must not be typed again. */
-export async function deliverChat(sid, { text = '', images = [] }) {
+export async function deliverChat(sid, { text: said = '', images = [] }) {
+  const text = typeable(said);
   const first = await fieldNow(sid);
   if (first.err) return first;
   if (!first.box) return { refused: 'no-box' };
@@ -542,11 +569,10 @@ async function registryByPid() {
   return out;
 }
 
-/** Whether the Claude of a session waits at its prompt: 'idle' — or why not: 'question', 'busy', 'gone'. */
-export async function claudeAtPrompt(sid) {
-  const st = await phantomState(sid);
-  if (!st || st.dead) return 'gone';
-  const screen = (await phantomScreen(sid)) ?? '';
+export async function claudeAtPrompt(sid, view = null) {
+  const st = view || (SESSION_ID_RE.test(sid) ? await readView(sid, SCREEN_LINES) : null);
+  if (!st || st.dead || st.unknown) return 'gone';
+  const screen = st.screen ?? '';
   if (questionOpen(screen)) return 'question';
   const now = st.pid ? (await registryByPid()).get(st.pid) : null;
   if (now) {
@@ -838,24 +864,35 @@ export function limitOnScreen(screen) {
   const date = month ? `${unspaced(month)} ${unspaced(day)}${comma ? ',' : ''} ${at ? 'at ' : ''}` : '';
   return { resets: `${date}${unspaced(time)}` };
 }
+let lastLive = [];
+const KNOWN_MAX = 40; // their commands stay far under TMUX_COMMAND_MAX
 export async function boardLook() {
   const none = { live: [], questions: [], background: [], over: [], limited: [] };
   const ours = new Set(db.prepare('SELECT session_id FROM board_sessions').all().map((r) => r.session_id));
   if (!ours.size || !tmuxBin()) return none;
-  const r = await tmux(['list-panes', '-a', '-F', '#{session_name}|#{pane_dead}']);
-  if (r.err) return NO_PANE.test(`${r.text} ${r.err.message}`) ? none : { ...none, failed: true }; // no server: no terminals
+  const known = lastLive.filter((sid) => ours.has(sid)).slice(0, KNOWN_MAX);
+  const cut = `kb-cut-${randomUUID()}`;
+  const r = await tmux(['list-panes', '-a', '-F', '#{session_name}|#{pane_dead}'],
+    ...known.flatMap((sid) => [['display-message', '-p', cut], ['capture-pane', '-p', '-t', pane(sid)]]));
+  const words = r.err ? `${r.why ?? ''} ${r.err.message}` : '';
+  const [list, ...shots] = r.out.split(`${cut}\n`);
+  if (r.err && !(shots.length && NO_SESSION.test(words))) { lastLive = []; return NO_PANE.test(words) ? none : { ...none, failed: true }; } // no server: no terminals
+  if (r.err) shots.pop(); // the one the call stopped at
   const live = [];
   const ended = [];
-  for (const line of r.out.split('\n')) {
+  for (const line of list.split('\n')) {
     const [name, dead] = line.trim().split('|');
     const sid = /^kb-(.+)$/.exec(name || '')?.[1];
     if (sid && ours.has(sid)) (dead === '1' ? ended : live).push(sid);
   }
+  lastLive = live;
   if (!live.length) return { ...none, dead: ended };
   // every screen in one call to tmux (as phantomView does): the watch runs every three seconds, and the owner keeps
   // twenty terminals and more
-  const screens = await captureScreens(live);
-  if (!screens) return { ...none, failed: true }; // a session closed in between: the next look sees the rest
+  const screens = new Map(known.slice(0, shots.length).map((sid, i) => [sid, shots[i]]));
+  const more = await captureScreens(live.filter((sid) => !screens.has(sid)));
+  if (!more) return { ...none, failed: true }; // a session closed in between: the next look sees the rest
+  for (const [sid, screen] of more) screens.set(sid, screen);
   const out = { live: [], questions: [], background: [], over: [], limited: [], dead: ended };
   live.forEach((sid) => {
     const screen = screens.get(sid);
@@ -888,13 +925,10 @@ export function startTerminalSweep() {
   return adoptBoardTerminals().then(sweep, fail);
 }
 
-/** The board's session that works on a task: the newest one the board started and tmux still has — or null.
-    `screen` — with what its screen shows (`screen`, `links`), in the same call to tmux. A tmux that did not answer is
-    no answer: `{session, unknown: true}` instead of going on to the next session. */
-export async function taskTerminal(taskId, { screen = false } = {}) {
+export async function taskTerminal(taskId, { screen = false, activity = true, session = null } = {}) {
   if (!tmuxBin()) return null;
   const rows = db.prepare(`SELECT s.session_id FROM task_sessions s JOIN board_sessions b ON b.session_id = s.session_id
-    WHERE s.task_id = ? ORDER BY s.last_seen DESC, s.first_seen DESC LIMIT 5`).all(taskId);
+    WHERE s.task_id = ? AND (? IS NULL OR s.session_id = ?) ORDER BY s.last_seen DESC, s.first_seen DESC LIMIT 5`).all(taskId, session, session);
   for (const r of rows) {
     const st = screen ? await phantomView(r.session_id) : await phantomPane(r.session_id);
     if (st?.unknown) return { session: r.session_id, unknown: true, ...(st.broken ? { broken: true } : {}) };
@@ -902,7 +936,8 @@ export async function taskTerminal(taskId, { screen = false } = {}) {
       const other = await otherBoard(r.session_id, st.pid);
       return { session: r.session_id, ...(other ? { other } : {}), dead: st.dead, ...(st.dead ? { exit: st.exit, interrupted: endedBySignal(st) } : {}), cols: st.cols,
         ...(screen ? { screen: st.screen, wraps: st.wraps, links: st.links } : {}),
-        ...(screen && !st.dead ? { activity: await terminalActivity(st.pid, st.screen) } : {}) };
+        ...(screen && !activity ? { pid: st.pid } : {}),
+        ...(screen && activity && !st.dead ? { activity: await terminalActivity(st.pid, st.screen) } : {}) };
     }
   }
   return null;

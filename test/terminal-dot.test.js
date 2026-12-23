@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { answerField } from '../public/js/term-input-rules.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
@@ -33,6 +34,7 @@ function card() {
     pollTerminal: () => { box.looks++; return Promise.resolve(); },
     initTermGrip: () => {},
     wireTermCopy: () => {},
+    termField: null, answerField,
     wireTermImages: () => {}, growTermInput: () => {}, takeTermHint: () => false,
     ic: () => '', setClaudeView: () => {},
   };

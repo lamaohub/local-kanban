@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { columnComparator, DEFAULT_SORT, orderColumn, slotBefore, sortMode, SORT_MODES, taskNumber } from '../public/js/order.js';
+import { columnComparator, DEFAULT_SORT, orderColumn, slotBefore, sortMode, SORT_MODES, taskNumber, slotPositions } from '../public/js/order.js';
 
 const task = (id, key, extra = {}) => ({ id, key, priority: 0, position: id, pinned: 0, ...extra });
 const keys = (list) => list.map((t) => t.key);
@@ -110,7 +110,7 @@ test('the board and the keyboard do not spell the order out again', () => {
 test('a column sorted by number is not reordered by hand', () => {
   assert.match(board, /if \(fixedOrder && t\.status === status\) \{ dropPh\.remove\(\); return; \}/,
     'a drop inside a sorted column would write a position nobody can see');
-  assert.match(board, /fixedOrder \? \{ status \} : \{ status, position:/,
+  assert.match(board, /fixedOrder \? \{ status \} : \{ status, position: positions\.get\(movable\[i\]\.id\) \}/,
     'a group drop into a sorted column writes positions again');
   assert.match(drawer, /if \(colSort\(t\.status\) !== DEFAULT_SORT\) return;/,
     'Shift+arrows move a card inside a sorted column, and nothing on the screen shows it');
@@ -128,4 +128,32 @@ test('a drop sends the status only when the card changes column', async () => {
   assert.deepEqual(dropPatch('todo', 'backlog', 2.5), { status: 'backlog', position: 2.5 });
   assert.deepEqual(dropPatch('todo', 'backlog', undefined), { status: 'backlog' }, 'a column sorted by number got a position');
   assert.match(board, /const patch = dropPatch\(t\.status, status, position\);/, 'the drop no longer asks order.js what to send');
+});
+
+test('a card put at the edge of its priority stays there, whatever the positions of the other priorities', () => {
+  const high = task(1, 'A-1', { priority: 2, position: 100 });
+  const [b, c, d] = [task(2, 'A-2', { position: 5 }), task(3, 'A-3', { position: 6 }), task(4, 'A-4', { position: 7 })];
+  const put = (shown, at, moved) => {
+    const pos = slotPositions(shown, at, moved);
+    return orderColumn([...shown, ...moved.map((t) => ({ ...t, position: pos.get(t.id) }))], 'manual').map((t) => t.key);
+  };
+  assert.deepEqual(put([high, b, c], 1, [d]), ['A-1', 'A-4', 'A-2', 'A-3'], 'the top of the ordinary cards');
+  assert.deepEqual(put([high, b, c], 2, [d]), ['A-1', 'A-2', 'A-4', 'A-3'], 'between two of them');
+  assert.deepEqual(put([high, b, d], 3, [c]), ['A-1', 'A-2', 'A-4', 'A-3'], 'the end');
+  const low = task(5, 'A-5', { priority: 0, position: 1 });
+  const high2 = task(6, 'A-6', { priority: 2, position: 101 });
+  assert.deepEqual(put([high, low], 1, [high2]), ['A-1', 'A-6', 'A-5'], 'the end of the high ones, over a low position');
+  // a group of two priorities: each goes among its own, in the order they were
+  const e = task(7, 'A-7', { priority: 2, position: 50 });
+  assert.deepEqual(put([high, b, c], 1, [d, e]), ['A-1', 'A-7', 'A-4', 'A-2', 'A-3']);
+  assert.deepEqual([...slotPositions([], 0, [b, c]).values()], [1, 2], 'an empty column');
+  const pinned = task(8, 'A-8', { pinned: 1, position: 40 });
+  assert.deepEqual(put([pinned, b, c], 1, [d]), ['A-8', 'A-4', 'A-2', 'A-3'], 'a pinned neighbour is another kind too');
+});
+
+test('a drop and Shift+arrows ask order.js for the position, by the cards on the screen', () => {
+  const read = (f) => readFileSync(new URL(`../public/js/${f}`, import.meta.url), 'utf8');
+  assert.match(read('board.js'), /position = dropPositions\(body, e\.clientY, \[t\]\)\.get\(id\);/);
+  assert.match(read('drawer.js'), /position: slotPositions\(shownTasks\(body, \[t\]\), ri \+ dr, \[t\]\)\.get\(t\.id\)/);
+  for (const f of ['board.js', 'drawer.js']) assert.doesNotMatch(read(f), /\(prev \+ next\) \/ 2/, `${f} takes the middle by itself again`);
 });

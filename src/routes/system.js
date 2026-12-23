@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { db, DATA_DIR, kvGet, kvSet, ghOwner, ghRepo, syncConfigured, enqueue, logError, clearErrors, uiLang, SYNC_MAX_ATTEMPTS } from '../db.js';
 import { emit } from '../bus.js';
+import { textProblem } from '../query-params.js';
 import { ghState, kick, syncPaused } from '../sync/worker.js';
 import { LABELS, MANAGED_LABELS, gh as ghCli } from '../sync/github.js';
 import { listBackups, backupNow, backupPath, backupState, ATTACH_MIRROR } from '../backup.js';
@@ -264,6 +265,8 @@ export default async function systemRoutes(app) {
   });
 
   app.post('/api/sync/config', (req, reply) => {
+    const odd = textProblem(req.body, ['owner', 'repo']);
+    if (odd) return reply.code(400).send(odd);
     const owner = String(req.body?.owner ?? '').trim();
     const repo = String(req.body?.repo ?? '').trim();
     const badGhName = (s) => !/^(?!-)[\w.-]{1,100}$/.test(s) || s === '.' || s === '..';
@@ -305,7 +308,7 @@ export default async function systemRoutes(app) {
   });
 
   app.get('/api/errors', (req) => {
-    const limit = Math.min(Number(req.query?.limit) || 100, 300);
+    const limit = Math.min(Math.max(1, Math.trunc(Number(req.query?.limit)) || 100), 300); // SQLite takes a whole number only
     return db.prepare(
       'SELECT id, at, source, scope, message, substr(detail, 1, 300) AS detail, resolved_at, repeats FROM app_errors ORDER BY id DESC LIMIT ?',
     ).all(limit);
@@ -763,8 +766,10 @@ export default async function systemRoutes(app) {
     }
     const trusted = folderTrusted(folder);
     if (launchDryRun()) return { ok: true, dry: true, session: sid, folder, trusted, keys, resumed: true, ...spec };
-    if (pane) await phantomStop(sid); // a session left behind fails the start below with its own words
-    const res = await runPhantom(spec);
+    const res = await typing(sid, async () => {
+      if (pane) await phantomStop(sid); // a session left behind fails the start below with its own words
+      return runPhantom(spec);
+    });
     if (res.err) {
       const broken = startRefusal(res.text);
       if (broken) return reply.code(409).send({ ...broken, keys });

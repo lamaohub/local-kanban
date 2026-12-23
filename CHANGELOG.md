@@ -8,6 +8,41 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.55]
+
+### Changed
+
+- **The board is easier on a busy Mac.** One look at the chat of a Claude inside the board takes one tmux process instead of four, the columns of *Claude now → Terminals* share one call instead of a process each every second, and the watch over the terminals starts half as many.
+- **The dashboard over a long period, *Claude done* and the counts in the header and the project list** cost the server a fraction of what they did on a large board.
+- **`kb` refuses text without quotes, a second key and flags it does not know** instead of dropping them: `kb note CK-1 all is done` used to save *all* and report success. The code is 2, and nothing is written.
+- **The API takes only yes or no for `blocked`, `pinned` and `done`** (`"false"` used to mean yes), keeps a label once, and answers wrong input in project, server, sync and goal requests with a clear word instead of an internal error.
+
+### Fixed
+
+- **With two Claudes on one task, words, keys and _Stop_ go to the one on the screen.** They went to whichever had last spoken to the board.
+- **Words for Claude are not lost or sent twice.** Those waiting for a Claude that was killed live through *Continue*; a message sent *Now* and refused keeps its place in the queue, and is never typed again when the terminal fails right after Enter.
+- **A click on a question already answered elsewhere no longer answers the next one.**
+- **A long answer to Claude's question reaches it whole.** It was cut at 1000 characters without a word.
+- **Text copied with control characters or terminal colours reaches Claude.** The chat refused it every time.
+- **The terminal's answer field** sends once, keeps what you type meanwhile and holds each task's words apart.
+- **Words typed in a card or a new task right before you leave it are no longer lost**, and a card opened again while it is being saved no longer brings its old text back.
+- **The form of a new task no longer changes the task open before it**: that task's launch profile, branch and description notice used to stay in the form.
+- **Profiles, project settings, a file or a skill**: what you type while a save is going stays and is marked as not saved, and the shared text of one skill no longer lands in another. *New task* keeps what you type while a task is being created.
+- **The board no longer stops when its backup cannot copy an attachment**; Settings → Backups says what failed.
+- **A task, copy, comment or deletion that could not be saved whole is not saved in part.**
+- **A card moved to the edge of its priority stays there** instead of jumping to the other end of the column.
+- **Refusals are said**: of Delete, Duplicate and Link for selected tasks, of Shift+arrows, of archiving, pinning or ordering a project, and of a status changed on the dashboard.
+- **A double press on a slow board** no longer makes two subtasks, two copies, two profiles or an automation for another project.
+- **Automations** offers the project you opened last, and a refused move into a new batch of an epic no longer leaves that batch behind.
+- **GitHub sync**: a project board whose setup failed is finished on the retry instead of being made anew each time, a removed label also leaves the issue when GitHub failed to answer at first, and deleting the demo project closes its issues.
+- **Changing a project's prefix through the API by its old prefix** is answered instead of hanging.
+- **Project settings**: a slow list of skills no longer brings back the deploy skill you took off.
+- **The card's tabs no longer cover the terminal's keys and answer field**, and in *Changes* the hint stands at the bottom edge of the card.
+- **The card's title fits its text after the window changes width**, and resizing no longer leaves a false error in Settings → Errors.
+- **Long names, paths and links stay inside** confirm windows, Claude's question form, project settings and the dashboard; Settings → Sections is readable on a narrow phone.
+- **Dark theme**: the words on red buttons are readable.
+- **Russian**: one full stop after the norm in Health → Start set, and the checklist button is read out in Russian.
+
 ## [2.0.0-beta.54]
 
 ### Changed

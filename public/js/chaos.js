@@ -237,12 +237,15 @@ async function chaosCreate() {
   const labels = [...new Set([...(chaosLabel ? [chaosLabel] : []), ...(chaosNoclaude ? ['noclaude'] : [])])];
   const body = { project, title: text, status: chaosStatus, priority: chaosPriority, labels };
   $('chaos-create').disabled = true;
+  const typed = input.value;
   try {
     const t = await api('POST', '/api/tasks', body);
-    for (const p of chaosPending) { try { await uploadAttachment(p.blob, t.key); } catch {  } URL.revokeObjectURL(p.url); }
-    chaosPending = []; renderChaosPending();
+    // A picture cut off on its way waits on the card of the task («not sent · retry»), as from the form «+»
+    const pics = [...chaosPending];
+    for (const p of pics) { await uploadAttachment(p.blob, t.key, { keep: true }); URL.revokeObjectURL(p.url); }
+    chaosPending = chaosPending.filter((p) => !pics.includes(p)); renderChaosPending();
     localStore.setItem('kb.chaos.project', project);
-    input.value = ''; autoGrow(input);
+    input.value = input.value.startsWith(typed) ? input.value.slice(typed.length).trimStart() : input.value; autoGrow(input);
     if (!chaosLock) {
       chaosStatus = 'backlog'; chaosPriority = 0; chaosLabel = ''; chaosNoclaude = false;
       refreshChaosStatusIc(); refreshChaosPriIc(); refreshChaosLabelIc(); refreshChaosNoclaudeIc();

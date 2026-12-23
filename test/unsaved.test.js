@@ -158,7 +158,7 @@ test('the project page, the editors and the reload guard follow the rules', () =
   const read = (rel) => readFileSync(new URL(`../public/js/${rel}`, import.meta.url), 'utf8');
   const project = read('project.js');
   const save = project.slice(project.indexOf('async function saveProjectSettings('), project.indexOf('function flashSaved('));
-  assert.match(save, /const body = changedFields\(readProjectForm\(\), psSnap\);/, 'Save no longer diffs against the values the form was filled from');
+  assert.match(save, /const sent = readProjectForm\(\);\s*const body = changedFields\(sent, psSnap\);/, 'Save no longer diffs against the values the form was filled from');
   assert.doesNotMatch(save, /\bp\.(pinned|domain|description|name|category|deploy_skill|pm2_services)\b/,
     'Save compares the form with the fresh project again');
   assert.match(project, /psSnap = projectValues\(p\);/, 'the form takes no snapshot when it is filled');

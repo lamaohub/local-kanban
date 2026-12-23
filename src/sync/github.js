@@ -145,6 +145,8 @@ export async function ensureProject(project) {
     const created = JSON.parse(await gh(['project', 'create', '--owner', ghOwner(), '--title', `kb: ${project.slug}`, '--format', 'json']));
     number = created.number;
     pid = created.id;
+    // kept at once: a failure of the calls below made one more GitHub project at every retry
+    db.prepare('UPDATE projects SET gh_project_number=?, gh_project_id=? WHERE id=?').run(number, pid, project.id);
   }
 
   const fields = JSON.parse(await gh(['project', 'field-list', String(number), '--owner', ghOwner(), '--format', 'json'])).fields;
@@ -253,10 +255,9 @@ export async function setPriority(payload) {
 }
 
 async function currentLabels(number) {
-  try {
-    const out = await gh(['issue', 'view', String(number), '-R', ghRepo(), '--json', 'labels']);
-    return new Set(JSON.parse(out).labels.map((l) => l.name));
-  } catch { return new Set(); }
+  // not read — the op fails and is retried: taken for «no labels», it passed as done and a label taken off on the board stayed on the issue
+  const out = await gh(['issue', 'view', String(number), '-R', ghRepo(), '--json', 'labels']);
+  return new Set(JSON.parse(out).labels.map((l) => l.name));
 }
 
 export async function setLabels(payload) {

@@ -50,7 +50,7 @@ test('a failed mutation is visible and gets resent', () => {
   assert.match(board, /noteUnsaved\(/, 'a failed drop no longer tells the human anything');
   assert.doesNotMatch(drawer, /noteUnsaved\(doAutosaveOnce\)/, 'the resend queue holds the form reader again');
   assert.match(drawer, /if \(canRetry\(e\)\) queueTaskEdit\(key, patch\);/, 'a failed edit is not queued as data');
-  assert.match(drawer, /if \(canRetry\(e\)\) queueCreate\(formId, body, pend\);/, 'a failed create is not queued as data');
+  assert.match(drawer, /if \(canRetry\(e\)\) queueCreate\(formId, \{ \.\.\.body, \.\.\.left\?\.body \}, left\?\.pend \?\? pend\);/, 'a failed create is not queued as data');
   const resend = drawer.slice(drawer.indexOf('async function resendTaskEdit('), drawer.indexOf('const unsentCreates'));
   assert.match(resend, /const queued = unsentEdits\.get\(key\);/, 'the resend no longer sends what was queued');
   assert.match(resend, /const here = key === state\.drawerKey && drawerShown\(\)/, 'the resend reads a form that shows another task');

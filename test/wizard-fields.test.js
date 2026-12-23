@@ -32,7 +32,7 @@ test('the wizard offers deploy skills, not everything in the skills folder', () 
 
 test('the project page filters deploy skills the same way the wizard does', () => {
   assert.match(project, /export function deploySkills\(/, 'the shared filter is gone');
-  assert.match(project, /buildSkillSelect\(p, deploySkills\(info\)\)/,
+  assert.match(project, /buildSkillSelect\(\{ \.\.\.p, deploy_skill: selVal\(\$\('ps-skill'\)\) \}, deploySkills\(info\)\)/,
     'the project page is back to listing every skill in the skills folder, the board own skill included');
   assert.doesNotMatch(project, /buildSkillSelect\(p, info\.items/, 'the unfiltered list came back');
   assert.match(project, /if \(cur && !names\.includes\(cur\)\) names\.unshift\(cur\)/,

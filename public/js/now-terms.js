@@ -5,6 +5,7 @@ import { $, NOW, api, esc, ic, seg, state, tr } from './core.js';
 import { IMAGE_ACCEPT, TERM_ACTIVITY, TERM_KEYS, cardTermSession, endedWords, growTermInput, openTerminalOf, rolledBy, sayRefused, setTermHint, takeTermHint, wireTermImages } from './drawer.js';
 import { resumeOnBoard } from './sse.js';
 import { otherBoardLine, termControls } from './term-owner-rules.js';
+import { answerField } from './term-input-rules.js';
 import { popLayer, pushLayer, styledAlert, styledConfirm } from './sidebar.js';
 import { refusalLine, refusalText } from './unsaved.js';
 import { wireTermCopy } from './term-copy.js';
@@ -249,12 +250,13 @@ async function look(c) {
   paintTerm(c, r);
 }
 
+const shownSession = (c) => (c.base?.session ? { session: c.base.session } : {});
 async function send(c, body) {
   if (!c.key || !c.live) return false;
   // an answer is to see what Claude did with it: a selection on the screen would hold it still (the card does the same)
   c.pressed = false;
   if (selectingIn(c.el.querySelector('.now-col-screen'))) document.getSelection().removeAllRanges();
-  try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, body, { quiet: true }); } catch (e) {
+  try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, { ...body, ...shownSession(c) }, { quiet: true }); } catch (e) {
     if (refusalText(e).gone) sayRefused(e, c.key); // the task is gone: said in the board's words, the board read again
     else styledAlert(refusalLine('Could not type into the terminal', e, tr));
     return false;
@@ -271,7 +273,8 @@ async function closeColumn(c) {
   // (a Claude the page has just seen alive is asked about, whatever the list of a moment ago says)
   const ended = c.ended || (!c.live && Boolean(c.run?.ended));
   if (!ended && !await styledConfirm(tr('Close this terminal? Its Claude stops at once.'), { okLabel: tr('Close'), danger: true })) return;
-  try { await api('DELETE', `/api/tasks/${seg(c.key)}/terminal`, undefined, { quiet: true }); } catch (e) {
+  const { session } = shownSession(c);
+  try { await api('DELETE', `/api/tasks/${seg(c.key)}/terminal${session ? `?session=${seg(session)}` : ''}`, undefined, { quiet: true }); } catch (e) {
     if (refusalText(e).gone) { sayRefused(e, c.key); return; }
     if (e?.status !== 404) { styledAlert(refusalLine('Could not stop Claude', e, tr)); return; } // 404: no terminal any more
   }
@@ -307,17 +310,15 @@ function wire(c) {
     b.onclick = () => send(c, k.key ? { key: k.key } : { text: k.text });
   });
   const input = el.querySelector('textarea');
-  input.value = drafts.get(c.id) || '';
-  const go = async () => {
-    const text = input.value;
-    if (await send(c, text ? { text, key: 'Enter' } : { key: 'Enter' })) { input.value = ''; drafts.delete(c.id); growTermInput(input); }
-  };
+  const field = answerField(input, { post: (body) => send(c, body), grow: growTermInput, drafts });
+  field.show(c.id);
+  const go = () => field.send();
   input.onkeydown = (e) => {
     if (e.key === 'Escape') { input.blur(); e.stopPropagation(); return; }
     if (takeTermHint(e, input)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); }
   };
-  input.oninput = () => { growTermInput(input); if (input.value) drafts.set(c.id, input.value); else drafts.delete(c.id); };
+  input.oninput = () => field.typed();
   wireTermImages(input, () => c.key);
   el.querySelector('.term-send').onclick = go;
   const pre = el.querySelector('.now-col-screen');
@@ -491,7 +492,7 @@ export function syncColumns(box, runs, { head, tasks }) {
       sight?.observe(el);
     }
     const key = board ? termTaskOf(run) : null;
-    if (key !== c.key) { c.key = key; c.seen = null; c.win = undefined; c.activity = null; c.hold = 0; }
+    if (key !== c.key) { c.key = key; c.seen = null; c.base = null; c.win = undefined; c.activity = null; c.hold = 0; }
     c.status = run.tasks.find((t) => t.key === key)?.status || null;
     if (board) hintColumn(c); // a status changed with the screen as it was (its looks come back «same»)
     c.el.classList.toggle('stale', Boolean(run.stale));

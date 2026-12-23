@@ -22,6 +22,7 @@ function card({ view, saved = 'comments' } = {}) {
     tr: (s) => s, state: { drawerKey: 'K-1' }, WORKING: new Set(['prep', 'doing', 'deploy']),
     getSetting: (k) => (k === 'chatView' ? view : undefined),
     savedTab: () => saved, saveTab: () => {}, showWorkTab: (t) => seen.shown.push(t), hideWorkTabs: () => { seen.hidden++; tabs.hidden = true; },
+    termField: { show: (k) => { seen.fieldOf = k; } },
     renderTerminal: () => { seen.terminal++; }, workFlight: (k) => seen.fetched.push(k),
   };
   vm.runInNewContext(['let workKey = null; let termKey = null; let termScreen = null; let termFollow = true;',
@@ -50,6 +51,7 @@ test('the board\'s own Claude: one tab — the terminal or the chat, as the sett
   assert.doesNotMatch(t.tabs.innerHTML, /data-tab="chat"/, 'both Claude tabs are drawn');
   assert.deepEqual(t.seen.fetched, [], 'the chat is read while the card shows the terminal');
   assert.equal(t.seen.terminal, 1);
+  assert.equal(t.seen.fieldOf, 'K-1', 'the answer field keeps the words of the task shown before');
   const c = card({ view: 'chat' });
   c.renderWorkTabs({ key: 'K-1', sessions: [{}], status: 'review', terminal: live });
   assert.match(c.tabs.innerHTML, /data-tab="chat" role="tab"><span class="d-tab-l">Chat<\/span><span class="term-dot"/, 'the chat of a live Claude has no dot');

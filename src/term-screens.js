@@ -12,7 +12,8 @@ import { screenDelta } from '../public/js/term-delta.js';
 export const SCREENS_KEPT = 64;
 export const SCREENS_TTL_MS = 30000;
 
-const ownCopy = (str) => Buffer.from(str, 'utf8').toString('utf8');
+/** The string with nothing behind it: a slice keeps the whole string it was cut from in memory. */
+export const ownCopy = (str) => Buffer.from(str, 'utf8').toString('utf8');
 
 export function createScreens({ kept = SCREENS_KEPT, ttl = SCREENS_TTL_MS } = {}) {
   const screens = new Map(); // the oldest look first

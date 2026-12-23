@@ -40,3 +40,19 @@ test('the recommended option is marked in Russian too', () => {
   for (const label of ['Через inst.bot (Рекомендую)', 'Так (Рекомендуется)', 'Go (Recommended)']) assert.match(label, re, label);
   assert.doesNotMatch('Рекомендую подумать', re);
 });
+
+// the whole of it, Claude read the beginning
+test('a long answer of one\'s own reaches Claude whole; one past the limit is refused, not cut', async () => {
+  const { ANSWER_MAX } = await import('../src/claude-asks.js');
+  const rules = await import('../public/js/ask-rules.js');
+  assert.equal(rules.ANSWER_MAX, ANSWER_MAX);
+  const long = `${'word '.repeat(1000)}the end`;
+  const body = answerBody(ask, true, { picks: [{ checked: [rules.OTHER], other: long }, { checked: ['Yes'] }] });
+  const same = (got) => assert.ok(got === long, `only ${got?.length} of ${long.length} characters went`); // not assert.equal: its diff of two long lines takes minutes
+  same(decisionFor(ask, body).updatedInput.answers['Which way?']);
+  same(decisionFor(ask, { behavior: 'deny', message: long }).message);
+  const over = 'x'.repeat(ANSWER_MAX + 1);
+  assert.throws(() => answerBody(ask, true, { picks: [{ checked: [rules.OTHER], other: over }, { checked: ['Yes'] }] }), /too long/);
+  assert.throws(() => decisionFor(ask, { behavior: 'allow', answers: { 'Which way?': over, 'Tests?': 'Yes' } }), /too long/);
+  assert.throws(() => decisionFor(ask, { behavior: 'deny', message: over }), /too long/);
+});

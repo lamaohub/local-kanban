@@ -117,6 +117,8 @@ export function sendAgain(session, id) {
   return true;
 }
 
+const goneNow = (session) => typing(session, () => deps.gone(session));
+
 let ticking = false; // a look at tmux can take longer than a tick: the next one waits for it, not beside it
 /** One look at every session with words waiting: the first of them goes to a Claude idle long enough. */
 export async function queueTick(now = Date.now()) {
@@ -131,12 +133,16 @@ async function lookOnce(now) {
     if (q[0].stuck) {
       if (now - (stuckLook.get(session) || 0) < STUCK_LOOK_MS) continue;
       stuckLook.set(session, now);
-      if (await deps.gone(session)) { queues.delete(session); idleSince.delete(session); stuckLook.delete(session); keep(session); ring(session); }
+      if (await goneNow(session)) { queues.delete(session); idleSince.delete(session); stuckLook.delete(session); keep(session); ring(session); }
       continue;
     }
+    const [first] = q;
     let why;
     try { why = await deps.atPrompt(session); } catch { why = 'busy'; }
-    if (why === 'gone' && (await deps.gone(session))) {
+    // refused, which puts them back into a NEW list. Gone on with the old one, the board typed the next words in their
+    // place and dropped the rest with the list
+    if (queues.get(session) !== q || q[0] !== first) continue;
+    if (why === 'gone' && (await goneNow(session))) {
       queues.delete(session);
       idleSince.delete(session);
       keep(session);

@@ -984,7 +984,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     ask.querySelectorAll('[data-k]').forEach((b) => {
       b.onclick = async () => {
         const k = ASK_KEYS[Number(b.dataset.k)];
-        try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, k.key ? { key: k.key } : { text: k.text }, { quiet: true }); } catch (e) {
+        try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, { ...(k.key ? { key: k.key } : { text: k.text }), session: c.session }, { quiet: true }); } catch (e) {
           note.textContent = refusalLine('Not sent', e, tr);
           note.classList.remove('hidden');
         }
@@ -1018,16 +1018,19 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     const other = ask.querySelector('.ask-other');
     if (other) { other.value = typed; other.oninput = () => { other.style.height = 'auto'; other.style.height = `${Math.min(other.scrollHeight, 160)}px`; }; }
     const press = async (body) => {
-      try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, body, { quiet: true }); return true; } catch (e) {
-        note.textContent = refusalLine('Not sent', e, tr);
-        note.classList.remove('hidden');
+      try { await api('POST', `/api/tasks/${seg(c.key)}/terminal`, { ...body, session: c.session }, { quiet: true }); return true; } catch (e) {
+        c.refused = refusalLine('Not sent', e, tr);
+        say(c.refused);
+        c.v = null;
+        refresh();
         return false;
       }
     };
     const after = () => { c.v = null; setTimeout(refresh, 500); }; // the screen answers a moment later
+    const asked = { text: ch.text, options: ch.options.map((o) => o.label) };
     const answered = () => { if (other) other.value = ''; after(); }; // review: not «answered elsewhere» words to put back
     ask.querySelectorAll('.ask-pick').forEach((b) => {
-      b.onclick = async () => { b.disabled = true; if (await press({ text: b.dataset.n })) answered(); else b.disabled = false; };
+      b.onclick = async () => { b.disabled = true; if (await press({ text: b.dataset.n, asked })) answered(); else b.disabled = false; };
     });
     const go = ask.querySelector('.ask-other-go');
     if (go) {
@@ -1036,7 +1039,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
         if (!text) { other.focus(); return; }
         go.disabled = true;
         // its number opens the field of one's own answer in the terminal; the words go into it, Enter sends them
-        if (await press({ text: go.dataset.n })) {
+        if (await press({ text: go.dataset.n, asked })) {
           await new Promise((r) => { setTimeout(r, 400); });
           if (await press({ text, key: 'Enter' })) { other.value = ''; after(); return; }
         }
@@ -1202,7 +1205,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     if (stopBtn.disabled || !c.key) return;
     stopBtn.disabled = true; // one click, one Esc: a second one is Claude Code's rewind
     try {
-      await api('POST', `/api/tasks/${seg(c.key)}/chat/stop`, undefined, { quiet: true });
+      await api('POST', `/api/tasks/${seg(c.key)}/chat/stop`, { session: c.session }, { quiet: true });
       c.refused = '';
     } catch (e) {
       c.refused = refusalLine('Not stopped', e, tr);
@@ -1221,6 +1224,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     if ((!text && !pics.length) || !c.key || !c.data?.send) return;
     const key = c.key;
     const sentKey = key;
+    const session = c.data.session;
     const sent = { text, images_n: pics.length, seen: new Set(userWords(c.data).map((w) => w.key)), at: Date.now(), qid: null };
     sentWords.set(key, [...(sentWords.get(key) || []), sent]);
     flyAway(text);
@@ -1252,7 +1256,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
       await Promise.all(pics.map((p) => p.up));
       pics = pics.filter((p) => p.id);
       if (!text && !pics.length) { back(); return; } // the only picture was refused — said by the upload
-      r = await api('POST', `/api/tasks/${seg(key)}/chat`, { text, ...(pics.length ? { images: pics.map((p) => p.id) } : {}), ...(now ? { now: true } : {}) }, { quiet: true });
+      r = await api('POST', `/api/tasks/${seg(key)}/chat`, { text, session, ...(pics.length ? { images: pics.map((p) => p.id) } : {}), ...(now ? { now: true } : {}) }, { quiet: true });
     } catch (e) {
       back();
       const home = sent.moved || key;
@@ -1507,7 +1511,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
   // a command typed into the board's Claude as one would by hand — not a message: no bubble waits for it
   async function command(text) {
     let r;
-    try { r = await api('POST', `/api/tasks/${seg(c.key)}/chat`, { text }, { quiet: true }); } catch (e) {
+    try { r = await api('POST', `/api/tasks/${seg(c.key)}/chat`, { text, session: c.session }, { quiet: true }); } catch (e) {
       c.refused = refusalLine('Not sent', e, tr);
       say(c.refused);
       return false;

@@ -272,3 +272,5 @@ export function permWords(f, { tr }) {
     shared: true,
   };
 }
+
+export const sentenceEnd = (s) => (s.endsWith('.') ? s : `${s}.`);

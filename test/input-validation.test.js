@@ -266,3 +266,68 @@ test('the list of tasks refuses a status the board does not have, and an empty o
   assert.equal(all.statusCode, 200);
   assert.ok(all.json().length > 0);
 });
+
+// the answer was looked up by the address again — the prefix the request had just changed: nothing found, and the request hung
+test('a project addressed by its prefix is answered after its prefix changes', async () => {
+  db.prepare("INSERT INTO projects (slug, prefix, name) VALUES ('renamed','OLD','R')").run();
+  let timer;
+  const r = await Promise.race([call('PATCH', '/api/projects/OLD', { prefix: 'NEW' }), new Promise((done) => { timer = setTimeout(() => done(null), 3000); })]);
+  clearTimeout(timer);
+  assert.ok(r, 'the board never answered');
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().prefix, 'NEW');
+  const both = await call('PATCH', '/api/projects/NEW', { prefix: 'NEW2', path: join(tmp, 'projects') });
+  assert.equal(both.statusCode, 200, both.body);
+});
+
+test('an object where text is expected is a 400 in the routes of folders, servers and goals too', async () => {
+  const odd = { toString: 1 };
+  const goal = (await call('POST', '/api/horizons', { scale: 'life', period: 'x', text: 'g' })).json();
+  for (const [method, url, payload] of [
+    ['PATCH', '/api/projects/demo', { deploy_skill: odd }], ['PATCH', '/api/projects/demo', { pm2_services: odd }], ['PATCH', '/api/projects/demo', { pm2_services: [odd] }],
+    ['PATCH', '/api/projects/demo', { path: 'a\0b' }],
+    ['POST', '/api/projects/clone', { url: odd }], ['POST', '/api/projects/clone', { url: 'https://example.com/x', name: odd }],
+    ['POST', '/api/projects/server-git', { server: odd, path: '/x' }], ['POST', '/api/projects/ssh-check', { server: 'h', path: odd }],
+    ['POST', '/api/horizons', { scale: 'life', period: 'x', text: odd }], ['POST', '/api/horizons', { scale: 'life', period: 'x', parent_id: odd }],
+    ['PATCH', `/api/horizons/${goal.id}`, { text: odd }], ['PATCH', `/api/horizons/${goal.id}`, { position: odd }], ['PATCH', `/api/horizons/${goal.id}`, { parent_id: odd }],
+  ]) {
+    const r = await call(method, url, payload);
+    assert.equal(r.statusCode, 400, `${method} ${url} ${Object.keys(payload)}: ${r.body}`);
+  }
+  assert.equal((await call('PATCH', '/api/projects/demo', { pm2_services: ['a', 'b'] })).json().pm2_services, '["a","b"]');
+  assert.equal((await call('PATCH', '/api/projects/demo', { pm2_services: 'a, b' })).json().pm2_services, '["a","b"]');
+});
+
+// "false" is a non-empty string: the task was blocked, pinned, the item ticked — with an answer of 200
+test('a flag of a task or a checklist item is a yes or a no, not any word', async () => {
+  const t = (await call('POST', '/api/tasks', { project: 'demo', title: 'flags' })).json();
+  const item = (await call('POST', `/api/tasks/${t.id}/checklist`, { text: 'i' })).json();
+  for (const v of ['false', 'no', {}, [], 2]) {
+    for (const f of ['blocked', 'pinned']) {
+      const r = await call('PATCH', `/api/tasks/${t.id}`, { [f]: v });
+      assert.equal(r.statusCode, 400, `${f}: ${JSON.stringify(v)} answered ${r.statusCode}`);
+      assert.equal(r.json().field, f);
+    }
+    assert.equal(await codeOf('PATCH', `/api/tasks/${t.id}/checklist/${item.id}`, { done: v }), 400, `done: ${JSON.stringify(v)}`);
+  }
+  for (const [v, want] of [[true, 1], [false, 0], [1, 1], ['0', 0], ['1', 1], [null, 0]]) {
+    assert.equal((await call('PATCH', `/api/tasks/${t.id}`, { blocked: v })).json().blocked, want, `blocked: ${JSON.stringify(v)}`);
+    assert.equal((await call('PATCH', `/api/tasks/${t.id}/checklist/${item.id}`, { done: v })).json().done, Boolean(want), `done: ${JSON.stringify(v)}`);
+  }
+});
+
+test('a label named twice is on the task once', async () => {
+  const t = (await call('POST', '/api/tasks', { project: 'demo', title: 'l', labels: ['bug', ' bug', 'ui'] })).json();
+  assert.deepEqual(t.labels, ['bug', 'ui']);
+  assert.deepEqual((await call('PATCH', `/api/tasks/${t.id}`, { labels: ['ui', 'ui'] })).json().labels, ['ui']);
+});
+
+// batch_name makes the batch: a refusal of `before` that came after it left the epic with one more batch, empty
+test('a task refused its place in a new batch leaves no batch behind', async () => {
+  const [epic, sub] = [(await call('POST', '/api/tasks', { project: 'demo', title: 'e' })).json(), (await call('POST', '/api/tasks', { project: 'demo', title: 's' })).json()];
+  for (const before of ['DM-99999', { a: 1 }]) {
+    const r = await call('POST', `/api/tasks/${epic.id}/epic/place`, { key: sub.key, batch_name: 'New one', before });
+    assert.ok([400, 404].includes(r.statusCode), r.body);
+    assert.deepEqual((await call('GET', `/api/tasks/${epic.id}/epic`)).json().batches, []);
+  }
+});

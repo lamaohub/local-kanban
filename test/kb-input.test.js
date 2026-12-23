@@ -161,3 +161,29 @@ test('an exception inside kb is code 3 and one line; the stack only with KB_DEBU
   assert.equal(r.code, 3);
   assert.match(r.stderr, /\n\s+at /, 'KB_DEBUG=1 no longer prints the stack');
 });
+
+// words left without quotes and flags kb does not have were dropped with code 0: `kb note DM-7 all is done` saved «all»,
+// `kb done DM-7 DM-8` closed the first, `--priority high` made a task without a priority
+test('arguments kb would drop are refused, and nothing is written', async () => {
+  fresh(() => ({ status: 200, body: task }));
+  for (const args of [['note', 'DM-7', 'all', 'is', 'done'], ['desc', 'DM-7', 'new', 'text'], ['block', 'DM-7', 'waiting', 'for', 'Ann'], ['review', 'DM-7', 'it', 'works'],
+    ['done', 'DM-7', 'DM-8'], ['rm', 'DM-7', 'DM-8'], ['cancel', 'DM-7', 'DM-8'], ['mv', 'DM-7', 'ready', 'please'],
+    ['add', 'demo', 'Fix', 'the', 'thing'], ['add', 'demo', 'a title', '--priority', 'high'], ['add', 'demo', 'a title', '-l', 'bug']]) {
+    seen = [];
+    const r = await run(args);
+    assert.equal(r.code, 2, `kb ${args.join(' ')} -> ${r.code}: ${r.stdout}${r.stderr}`);
+    assert.deepEqual(seen, [], `kb ${args.join(' ')} sent ${seen}`);
+  }
+  for (const args of [['note', 'DM-7', 'all is done'], ['add', 'demo', '- a title', '-d', '--not a flag', '-p', 'high'], ['block', 'DM-7']]) {
+    fresh((req) => ({ status: 200, body: req.url.endsWith('/comments') ? { id: 1 } : task }));
+    const r = await run(args);
+    assert.equal(r.code, 0, `kb ${args.join(' ')}: ${r.stderr}`);
+  }
+});
+
+test('kb batch finds the task it placed when the task is named by its number', async () => {
+  fresh((req) => ({ status: 200, body: req.method === 'GET' ? task : { key: 'DM-1', batches: [{ n: 1, title: 'one', tasks: [{ id: 7, key: 'DM-7' }] }] } }));
+  const r = await run(['batch', '7', '1', '--epic', 'DM-1']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /^7 batch 1 «one» of DM-1/);
+});

@@ -104,11 +104,21 @@ export function startBackups() {
   if (swept) console.log(`backup: swept ${swept} unfinished snapshot file${swept === 1 ? '' : 's'}`);
   let timer = null;
   const again = (ms) => { clearTimeout(timer); timer = setTimeout(run, ms); timer.unref?.(); };
+  function failed(e) {
+    backupState.last_error = e.message;
+    backupState.last_error_at = new Date().toISOString();
+    logError('server', 'backup', `daily backup failed: ${e.message}`, e.stack);
+    console.error('backup failed:', e.message);
+    again(BACKUP_RETRY_MS);
+  }
   function run() {
     const path = join(DIR, `kanban-${localStamp(new Date(), false)}.db`);
     if (existsSync(path)) {
-      mirrorAttachments();
+      // in a try: this runs at the start and from a timer, and an attachment that could not be copied (no right to read it, a
+      // full disk) threw out of both — the board exited, and pm2 started it into the same end over and over
+      try { mirrorAttachments(); } catch (e) { failed(e); return; }
       backupState.last_ok = backupState.last_ok || statSync(path).mtime.toISOString();
+      backupState.last_error = null;
       again(BACKUP_EVERY_MS);
       return;
     }
@@ -121,13 +131,7 @@ export function startBackups() {
         console.log(`backup: ${path}`);
         again(BACKUP_EVERY_MS);
       })
-      .catch((e) => {
-        backupState.last_error = e.message;
-        backupState.last_error_at = new Date().toISOString();
-        logError('server', 'backup', `daily backup failed: ${e.message}`, e.stack);
-        console.error('backup failed:', e.message);
-        again(BACKUP_RETRY_MS);
-      });
+      .catch(failed);
   }
   run();
 }

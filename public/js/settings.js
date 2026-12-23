@@ -665,7 +665,7 @@ async function renderSection(sec) {
       $('arch-list').querySelectorAll('.arch-back').forEach((b) => {
         b.onclick = async () => {
           b.disabled = true;
-          try { await api('PATCH', `/api/projects/${seg(b.dataset.slug)}`, { archived: 0 }); } catch { b.disabled = false; return; }
+          try { await api('PATCH', `/api/projects/${seg(b.dataset.slug)}`, { archived: 0 }); } catch (e) { b.disabled = false; styledAlert(refusalLine('Not saved', e, tr)); return; }
           await loadProjects();
           load();
         };
@@ -1493,27 +1493,35 @@ async function renderSkillsSection(body) {
   $('sk-revert').onclick = () => { if (skillSel) loadSkillText(skillSel.name); };
   $('sk-fetch').onclick = async () => {
     if (!skillSel) return;
+    const sel = skillSel;
     const btn = $('sk-fetch');
     btn.disabled = true;
     updateSkillState(tr('fetching…'));
     try {
-      const r = await api('GET', `/api/skills/${seg(skillSel.name)}/upstream?lang=${LANG}`);
+      const r = await api('GET', `/api/skills/${seg(sel.name)}/upstream?lang=${LANG}`);
+      // the other's file (its buttons are its own reading's by now)
+      if (skillSel !== sel || !$('sk-text')) return;
       $('sk-text').value = r.text;
       updateSkillState(`${r.source === 'github' ? tr('loaded from GitHub') : tr('loaded from the installed package')}`
         + ` · ${r.lang.toUpperCase()} · ${tr('nothing is written to disk until you save')}`);
-    } catch (e) { updateSkillState(errorLine('could not load', e, tr)); }
+    } catch (e) { if (skillSel !== sel) return; updateSkillState(errorLine('could not load', e, tr)); }
     btn.disabled = false;
   };
   $('sk-save').onclick = async () => {
     if (!skillSel || !skillDirty()) return;
     const ok = await styledConfirm(`${tr('Overwrite this file?')}\n${skillSel.real_path}`, { okLabel: tr('Overwrite'), danger: true });
-    if (!ok) return;
+    if (!ok || !skillSel) return;
     $('sk-save').disabled = true;
+    const sel = skillSel;
+    const text = $('sk-text').value;
     try {
-      const r = await api('PUT', `/api/skills/${seg(skillSel.name)}`, { text: $('sk-text').value, confirm_path: skillSel.real_path });
-      skillSel.saved = $('sk-text').value;
-      updateSkillState(r.backup_name ? `${tr('saved ✓ · the previous version is kept as')} ${r.backup_name}` : tr('saved ✓'));
+      const r = await api('PUT', `/api/skills/${seg(sel.name)}`, { text, confirm_path: sel.real_path });
+      sel.saved = text;
+      if (skillSel !== sel) return; // another skill is in the editor by now: the note is not about it
+      if (skillDirty()) updateSkillState(tr('saved without what you typed since — save again'));
+      else updateSkillState(r.backup_name ? `${tr('saved ✓ · the previous version is kept as')} ${r.backup_name}` : tr('saved ✓'));
     } catch (e) {
+      if (skillSel !== sel) { styledAlert(`${sel.name}: ${errorLine('did not save', e, tr)}`); return; }
       updateSkillState(errorLine('did not save', e, tr));
       // a Claude folder KB_CLAUDE_DIR names that is not there (409 no-folder): the skill is not installed, and reading it
       if (e.status === 409 && e.body?.reason !== 'no-folder') loadSkillText(skillSel.name);
@@ -1723,7 +1731,7 @@ export function openStatusPicker(anchor, key, current) {
       closeStatusPicker();
       if (o.dataset.v === current) return;
       try { await api('PATCH', `/api/tasks/${seg(key)}`, { status: o.dataset.v }, { quiet: true }); }
-      catch {  }
+      catch (err) { styledAlert(refusalLine('Not moved', err, tr)); }
       await refresh();
     };
   });

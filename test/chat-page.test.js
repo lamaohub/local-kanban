@@ -630,6 +630,20 @@ test('two refused messages come back to the field in the order they were sent, w
   }
 });
 
+// Claude whose chat is on the screen
+test('words and «Stop» of a chat name the session it shows', async () => {
+  const sent = [];
+  const busy = { ...answer, send: true, state: 'busy' };
+  const p = page();
+  const c = chatModule(async (method, url, body) => { if (method === 'POST') { sent.push([url, body]); return { sent: true }; } return structuredClone(busy); })(p.box, { key: 'CH-2' });
+  await c.flight;
+  p.form.kids.textarea.value = 'for this one';
+  await p.form.kids['.chat-send'].onclick();
+  await p.form.kids['.chat-stop'].onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-2/chat', { text: 'for this one', session: SID }], ['/api/tasks/CH-2/chat/stop', { session: SID }]]);
+  c.destroy();
+});
+
 // one's own presses the number of «Type something.» first, then types the words with Enter. Breaking either left the
 // suite green (the source was only matched by its words).
 test('a choice off the screen: a row presses its number, an answer of one\'s own its number and then the words', async () => {
@@ -651,15 +665,16 @@ test('a choice off the screen: a row presses its number, an answer of one\'s own
   const c = chatModule(async (method, url, body) => { if (method === 'POST') { sent.push([url, body]); return { ok: true }; } return structuredClone(data); }, { requestAnimationFrame: () => 0 })(p.box, { key: 'CH-1' });
   await c.flight;
   assert.match(ask.html, /data-n="2"/, 'the choice was not drawn as rows');
+  const asked = { text: choice.text, options: choice.options.map((o) => o.label) };
   assert.match(ask.html, /<span class="ask-tab done">Steps<\/span> · <span class="ask-tab now">Wizard<\/span> · <span class="ask-tab">Submit<\/span>/, 'the open tab is not told from the others');
   const rows = ask.querySelectorAll('.ask-pick');
   assert.deepEqual([...rows].map((b) => b.dataset.n), ['1', '2']);
   await rows[1].onclick();
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-1/terminal', { text: '2' }]], 'a row pressed another number');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-1/terminal', { text: '2', asked, session: c.session }]], 'a row pressed another number');
   sent.length = 0;
   other.value = 'my own words';
   await go.onclick();
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-1/terminal', { text: '3' }], ['/api/tasks/CH-1/terminal', { text: 'my own words', key: 'Enter' }]],
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-1/terminal', { text: '3', asked, session: c.session }], ['/api/tasks/CH-1/terminal', { text: 'my own words', key: 'Enter', session: c.session }]],
     'the words of one\'s own went without the number that opens their field, or without Enter');
   c.destroy();
 });

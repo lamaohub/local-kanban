@@ -165,8 +165,13 @@ function badText(v, name) {
 
 function normalizeLabels(v) {
   if (!Array.isArray(v)) return null;
-  return v.filter((l) => typeof l === 'string' && l.trim()).map((l) => l.trim());
+  return [...new Set(v.filter((l) => typeof l === 'string' && l.trim()).map((l) => l.trim()))]; // a label is on the task once
 }
+
+/* A yes or a no of a task, as the flags of a project take it: true/false, 1/0 (also as text), null — no. Any other word is
+   refused: "false" is a non-empty string, and `blocked: "false"` blocked the task with an answer of 200. */
+const flagOf = (v) => (v === true || v === 1 || v === '1' ? 1 : v === false || v === 0 || v === '0' || v === null ? 0 : undefined);
+const badFlag = (v, name) => (v !== undefined && flagOf(v) === undefined ? `${name}: true or false` : null);
 
 function unknownLabels(arr) {
   return arr.filter((l) => !Object.prototype.hasOwnProperty.call(LABELS, l));
@@ -202,6 +207,8 @@ function planPatch(t, b, sid = null, { undone = false, epic = false } = {}) {
   // of the description held the whole edit, and a resend dropped every field of the queue with it
   const bad = (error, field = null) => ({ code: 400, error, ...(field ? { field } : {}) });
   for (const f of ['title', 'description', 'blocked_reason']) { const e = badText(b[f], f); if (e) return bad(e, f); }
+  for (const f of ['blocked', 'pinned']) { const e = badFlag(b[f], f); if (e) return bad(e, f); }
+  const blocked = flagOf(b.blocked);
 
   if (b.title !== undefined) { updates.push('title = ?'); values.push(String(b.title ?? '')); }
   if (b.description !== undefined) { updates.push('description = ?'); values.push(String(b.description ?? '')); }
@@ -233,8 +240,8 @@ function planPatch(t, b, sid = null, { undone = false, epic = false } = {}) {
   }
   if (labels) { updates.push('labels = ?'); values.push(JSON.stringify(labels)); }
   if (b.blocked !== undefined) {
-    updates.push('blocked = ?'); values.push(b.blocked ? 1 : 0);
-    updates.push('blocked_reason = ?'); values.push(b.blocked ? String(b.blocked_reason ?? '') : null);
+    updates.push('blocked = ?'); values.push(blocked);
+    updates.push('blocked_reason = ?'); values.push(blocked ? String(b.blocked_reason ?? '') : null);
   }
   if (b.position !== undefined) {
     if (typeof b.position !== 'number' && typeof b.position !== 'string') return bad('position: a finite number', 'position');
@@ -242,7 +249,7 @@ function planPatch(t, b, sid = null, { undone = false, epic = false } = {}) {
     if (!Number.isFinite(pos)) return bad('position: a finite number', 'position');
     updates.push('position = ?'); values.push(pos);
   }
-  if (b.pinned !== undefined) { updates.push('pinned = ?'); values.push(b.pinned ? 1 : 0); }
+  if (b.pinned !== undefined) { updates.push('pinned = ?'); values.push(flagOf(b.pinned)); }
   if (b.status !== undefined) {
     if (!STATUSES.includes(b.status)) return bad('bad status', 'status');
     if (b.status === 'prep' && t.status === 'prep') {
@@ -285,7 +292,7 @@ function commitPatch(t, b, { updates, values, labels, claim }, sid, host, launch
   if (b.title !== undefined || b.description !== undefined) enqueue('update_issue', f.id, snapshot(f));
   if (b.priority !== undefined && b.priority !== t.priority) enqueue('set_priority', f.id, snapshot(f));
   if (labels) enqueue('set_labels', f.id, snapshot(f));
-  if (b.blocked !== undefined && (b.blocked ? 1 : 0) !== t.blocked) enqueue('set_blocked', f.id, snapshot(f));
+  if (b.blocked !== undefined && flagOf(b.blocked) !== t.blocked) enqueue('set_blocked', f.id, snapshot(f));
   if (b.status !== undefined && b.status !== t.status) {
     const ev = db.prepare('INSERT INTO task_events (task_id, status, session_id) VALUES (?, ?, ?)').run(t.id, b.status, sid);
     if (launch) markLaunch(ev.lastInsertRowid, launch);
@@ -751,6 +758,16 @@ export default async function taskRoutes(app) {
     return { usage: await taskUsage(t.id) };
   });
 
+  /* One transaction for the task, its number and its place in the sync queue: a write that failed between them (a full
+     disk) answered 500 with the task already made — pressed again, it stood on the board twice, the first never mirrored. */
+  const insertTask = db.transaction((projectId, { title, description, priority, status, labels, pos }) => {
+    const r = db.prepare('INSERT INTO tasks (project_id, task_no, title, description, priority, status, labels, position) VALUES (?,?,?,?,?,?,?,?)')
+      .run(projectId, nextTaskNo(projectId), title, description, priority, status, labels, pos);
+    const t = resolveTask(String(r.lastInsertRowid));
+    enqueue('create_issue', t.id, snapshot(t));
+    return t;
+  });
+
   app.post('/api/tasks', (req, reply) => {
     const { project, priority = 0, status = 'backlog', labels = [] } = req.body || {};
     if (!project) return reply.code(400).send({ error: 'project required' });
@@ -774,10 +791,7 @@ export default async function taskRoutes(app) {
       if (open) return reply.code(409).send({ error: `${open.key} is already checking this project`, reason: 'check-open', key: open.key });
     }
     const pos = nextPosition(p.id, status);
-    const r = db.prepare('INSERT INTO tasks (project_id, task_no, title, description, priority, status, labels, position) VALUES (?,?,?,?,?,?,?,?)')
-      .run(p.id, nextTaskNo(p.id), title, description, priority, status, JSON.stringify(labelsArr), pos);
-    const t = resolveTask(String(r.lastInsertRowid));
-    enqueue('create_issue', t.id, snapshot(t));
+    const t = insertTask(p.id, { title, description, priority, status, labels: JSON.stringify(labelsArr), pos });
     kick();
     emit('task.created', listShape({ ...t, comments_n: 0 }));
     return reply.code(201).send({ ...t, labels: JSON.parse(t.labels) });
@@ -795,10 +809,7 @@ export default async function taskRoutes(app) {
       if (open) return reply.code(409).send({ error: `${open.key} is already checking this project`, reason: 'check-open', key: open.key });
     }
     const pos = nextPosition(src.project_id, status);
-    const r = db.prepare('INSERT INTO tasks (project_id, task_no, title, description, priority, status, labels, position) VALUES (?,?,?,?,?,?,?,?)')
-      .run(src.project_id, nextTaskNo(src.project_id), `${src.title} (copy)`, src.description, src.priority, status, src.labels, pos);
-    const t = resolveTask(String(r.lastInsertRowid));
-    enqueue('create_issue', t.id, snapshot(t));
+    const t = insertTask(src.project_id, { title: `${src.title} (copy)`, description: src.description, priority: src.priority, status, labels: src.labels, pos });
     kick();
     emit('task.created', listShape({ ...t, comments_n: 0 }));
     return reply.code(201).send({ ...t, labels: JSON.parse(t.labels) });
@@ -898,11 +909,14 @@ export default async function taskRoutes(app) {
   app.delete('/api/tasks/:id', (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
     const epicId = epicOf(t.id);
-    db.prepare('DELETE FROM sync_queue WHERE task_id = ?').run(t.id);
-    db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
+    db.transaction(() => { // with the closing of its issue: a task gone without it left the issue open for good
+      db.prepare('DELETE FROM sync_queue WHERE task_id = ?').run(t.id);
+      db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
+      if (t.gh_issue_number) enqueue('delete_issue', null, snapshot(t));
+    })();
     closeFinishedTerminals().catch(() => {});
     try { rmSync(join(ATTACH_DIR, String(t.id)), { recursive: true, force: true }); } catch {  }
-    if (t.gh_issue_number) { enqueue('delete_issue', null, snapshot(t)); kick(); }
+    if (t.gh_issue_number) kick();
     emit('task.deleted', { id: t.id, key: t.key, project: t.project });
     followEpic(epicId);
     return reply.code(204).send();
@@ -954,11 +968,14 @@ export default async function taskRoutes(app) {
     if (clientKey && db.prepare('SELECT 1 FROM comment_keys_deleted WHERE task_id = ? AND client_key = ?').get(t.id, clientKey)) {
       return reply.code(200).send({ deleted: true, client_key: clientKey });
     }
-    const r = db.prepare('INSERT INTO task_comments (task_id, author, body, client_key) VALUES (?,?,?,?)')
-      .run(t.id, author === 'claude' ? 'claude' : 'me', String(body).trim(), clientKey ?? null);
-    const c = db.prepare('SELECT * FROM task_comments WHERE id = ?').get(r.lastInsertRowid);
+    const c = db.transaction(() => { // with its place in the queue: a resend finds the comment by its key and would never mirror it
+      const r = db.prepare('INSERT INTO task_comments (task_id, author, body, client_key) VALUES (?,?,?,?)')
+        .run(t.id, author === 'claude' ? 'claude' : 'me', String(body).trim(), clientKey ?? null);
+      const made = db.prepare('SELECT * FROM task_comments WHERE id = ?').get(r.lastInsertRowid);
+      enqueue('add_comment', t.id, { ...snapshot(t), comment_author: made.author, comment_body: made.body });
+      return made;
+    })();
     bindSession(t.id, t.status, requestSession(req), requestHostSession(req), { claim: false });
-    enqueue('add_comment', t.id, { ...snapshot(t), comment_author: c.author, comment_body: c.body });
     kick();
     emit('task.comment', { task_id: t.id, key: t.key, project: t.project, comment: c, comments_n: commentsN(t.id) });
     return reply.code(201).send({ ...c, ...typedWarned(t, requestSession(req)) });
@@ -1078,10 +1095,13 @@ export default async function taskRoutes(app) {
       if (b.text === null || typeof b.text === 'object') return reply.code(400).send({ error: 'text: expected a string' });
       sets.push('text = ?'); vals.push(String(b.text));
     }
-    if (b.done !== undefined) { sets.push('done = ?'); vals.push(b.done ? 1 : 0); }
+    const badDone = badFlag(b.done, 'done');
+    if (badDone) return reply.code(400).send({ error: badDone, field: 'done' });
+    const done = flagOf(b.done);
+    if (done !== undefined) { sets.push('done = ?'); vals.push(done); }
     if (sets.length) { db.prepare(`UPDATE task_checklist SET ${sets.join(', ')} WHERE id = ?`).run(...vals, item.id); }
     bindSession(t.id, t.status, requestSession(req), requestHostSession(req), { claim: false });
-    if (b.done !== undefined && !!b.done !== !!item.done) checklistEvent(t);
+    if (done !== undefined && done !== item.done) checklistEvent(t);
     else if (b.text !== undefined && String(b.text) !== item.text) checklistEvent(t, { textOnly: true });
     const fresh = db.prepare('SELECT id, text, done, position FROM task_checklist WHERE id = ?').get(item.id);
     return { ...fresh, done: !!fresh.done };

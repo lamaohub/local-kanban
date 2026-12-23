@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { HINT_ACTIVITY, HINT_STATUSES, termSuggestion, withPath } from '../public/js/term-input-rules.js';
+import { HINT_ACTIVITY, HINT_STATUSES, answerField, termSuggestion, withPath } from '../public/js/term-input-rules.js';
 
 const src = (file) => readFileSync(new URL(`../public/js/${file}`, import.meta.url), 'utf8');
 
@@ -127,4 +127,50 @@ test('the field grows to the whole grey hint, not to its empty value', () => {
   input.value = 'typed';
   box.growTermInput(input);
   assert.equal(input.style.height, '30px', 'typed words are sized by themselves');
+});
+
+test('the answer field: one Enter — one message, words typed meanwhile stay, refused ones come back first', async () => {
+  const input = { value: '' };
+  const posts = [];
+  const field = answerField(input, { post: (body) => new Promise((done) => { posts.push({ body, done }); }) });
+  field.show('CK-1');
+  input.value = 'yes, go on';
+  const going = field.send();
+  await field.send(); // the second press while the first is on its way
+  assert.deepEqual(posts.map((p) => p.body), [{ text: 'yes, go on', key: 'Enter' }]);
+  input.value = 'and then';
+  field.typed();
+  posts[0].done(true);
+  await going;
+  assert.equal(input.value, 'and then', 'words typed while the first went are gone');
+  const refused = field.send();
+  input.value = 'more';
+  posts[1].done(false);
+  await refused;
+  assert.equal(input.value, 'and then\nmore', 'refused words are lost');
+  input.value = '';
+  field.send();
+  assert.deepEqual(posts[2].body, { key: 'Enter' }, 'a bare Enter answers Claude as before');
+});
+
+test('the answer field of the card: words typed to one task\'s Claude do not stand under another\'s terminal', async () => {
+  const input = { value: '' };
+  const posts = [];
+  const field = answerField(input, { post: (body) => new Promise((done) => { posts.push({ body, done }); }) });
+  field.show('CK-1');
+  input.value = 'for the first';
+  field.show('CK-2');
+  assert.equal(input.value, '');
+  input.value = 'for the second';
+  field.show(null); // a card with no terminal in between
+  field.show('CK-1');
+  assert.equal(input.value, 'for the first');
+  // refused after the person went to the other card: back into its own field, not this one
+  const going = field.send();
+  field.show('CK-2');
+  posts[0].done(false);
+  await going;
+  assert.equal(input.value, 'for the second');
+  field.show('CK-1');
+  assert.equal(input.value, 'for the first');
 });

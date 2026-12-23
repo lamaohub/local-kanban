@@ -391,7 +391,11 @@ async function hearsSoon(listen, isOver) {
   if (call && !call.ended && !isOver()) { talkActions(); setState(tr(NOT_HEARING[call.hearing] || NOT_HEARING.none)); }
 }
 
-const chatOf = (key) => api('GET', `/api/tasks/${seg(key)}/chat`, undefined, { quiet: true }).catch(() => null);
+const chatOf = async (item) => {
+  const d = await api('GET', `/api/tasks/${seg(item.key)}/chat${item.session ? `?session=${seg(item.session)}` : ''}`, undefined, { quiet: true }).catch(() => null);
+  if (d?.send) item.session = d.session;
+  return d;
+};
 const askOf = (item) => pendingAsks().find((a) => String(a.task_id) === String(item.id)) || null;
 
 /** One call's subject, talked over to its end: what the board says first, then the conversation. */
@@ -412,7 +416,7 @@ async function talk(item) {
   }
   const a = item.why === 'ask' ? askOf(item) : null;
   if (a) return dialog(item, { mode: 'ask', ask: a, text: `${tr('Task')} «${name}». ` });
-  const chat = await chatOf(item.key);
+  const chat = await chatOf(item);
   if (chat?.state === 'question' && chat.choice?.options?.length) return dialog(item, { mode: 'choice', choice: chat.choice, text: `${tr('Task')} «${name}». ` });
   const words = speakable(lastWords(chat));
   return dialog(item, { mode: 'talk', text: `${tr('Task')} «${name}». ${words || tr('Claude is waiting for you.')}` });
@@ -447,7 +451,7 @@ async function dialog(item, step) {
 async function tellClaude(item, words) {
   const at = Date.now();
   try {
-    await api('POST', `/api/tasks/${seg(item.key)}/chat`, { text: callWords(words, LANG) }, { quiet: true });
+    await api('POST', `/api/tasks/${seg(item.key)}/chat`, { text: callWords(words, LANG), session: item.session }, { quiet: true });
   } catch (e) {
     await say(refusalLine('Not sent', e, tr));
     return null;
@@ -465,7 +469,7 @@ async function answerAfter(item, at) {
     if (!call || call.ended) return null;
     const a = askOf(item);
     if (a && Date.parse(a.created_at) >= at - 5000) return { mode: 'ask', ask: a, text: '' };
-    const r = replyOf(await chatOf(item.key), at);
+    const r = replyOf(await chatOf(item), at);
     if (r.kind === 'question') return { mode: 'choice', choice: r.choice, text: '' };
     if (r.kind === 'text') return { mode: 'talk', text: speakable(r.text) || tr('Done.') };
     if (r.kind === 'none') return { mode: 'talk', text: tr('Done. Claude said nothing.') };
@@ -495,11 +499,12 @@ async function onChoice(item, cur) {
     if (it.act === 'later') { await say(tr('Okay, later.')); return null; }
     const i = pickOption(heard, opts.map((o) => o.label));
     const at = Date.now();
-    const press = (body) => api('POST', `/api/tasks/${seg(item.key)}/terminal`, body, { quiet: true });
+    const press = (body) => api('POST', `/api/tasks/${seg(item.key)}/terminal`, { ...body, session: item.session }, { quiet: true });
+    const asked = { text: ch.text, options: ch.options.map((o) => o.label) };
     try {
-      if (i >= 0) await press({ text: String(opts[i].n) });
+      if (i >= 0) await press({ text: String(opts[i].n), asked });
       else if (other) {
-        await press({ text: String(other.n) });
+        await press({ text: String(other.n), asked });
         await new Promise((r) => { setTimeout(r, 400); });
         await press({ text: heard, key: 'Enter' });
       } else { await say(tr('Did not catch it. Say the number of the option.')); continue; }

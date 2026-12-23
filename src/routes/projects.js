@@ -1,4 +1,4 @@
-import { scalarQuery } from '../query-params.js';
+import { scalarQuery, textProblem } from '../query-params.js';
 import { shippedAll } from '../shipped.js';
 import { gateOf, gateOfBoard } from '../ready-gate.js';
 import { isGuest } from '../share.js';
@@ -86,10 +86,13 @@ function copiesRefusal(req, p) {
   if (typeof b.worktree_files === 'string') { const e = filesProblem(b.worktree_files); if (e) return { code: 400, body: { error: e, field: 'worktree_files' } }; }
   return null;
 }
-const FIELD_KIND = { pinned: 'flag', archived: 'flag', pm2_services: 'any', name: 'required', ready_gate: 'choice', worktrees: 'flag', profile_id: 'id' };
+const FIELD_KIND = { pinned: 'flag', archived: 'flag', pm2_services: 'services', name: 'required', ready_gate: 'choice', worktrees: 'flag', profile_id: 'id' };
 function badField(k, v) {
   const kind = FIELD_KIND[k] || 'text';
-  if (kind === 'any') return null;
+  if (kind === 'services') { // the names of processes: text, or a list of them
+    const plain = (x) => typeof x === 'string' || typeof x === 'number';
+    return v === null || plain(v) || (Array.isArray(v) && v.every(plain)) ? null : `${k}: expected a list of names`;
+  }
   if (kind === 'required') return (typeof v === 'string' || typeof v === 'number') && String(v).trim() ? null : `${k}: required, a non-empty string`;
   if (kind === 'choice') return v === null || v === 0 || v === 1 ? null : `${k}: expected null, 0 or 1`;
   if (kind === 'id') return v === null || (Number.isInteger(v) && db.prepare('SELECT 1 FROM launch_profiles WHERE id = ?').get(v)) ? null : `${k}: the id of a launch profile, or null`;
@@ -99,12 +102,13 @@ function badField(k, v) {
     return `${k}: expected 0 or 1`;
   }
   if (v === null) return null;
+  if (k === 'path' && String(v).includes('\0')) return `${k}: a folder has no such character in its name`; // every git call in it would throw
   if (typeof v === 'string' || typeof v === 'number') return null;
   return `${k}: expected a string`;
 }
 const normField = (k, v) => {
   if (FIELD_KIND[k] === 'flag') return (v === true || v === 1 || v === '1') ? 1 : 0;
-  if (FIELD_KIND[k] === 'any' || FIELD_KIND[k] === 'choice' || FIELD_KIND[k] === 'id') return v;
+  if (FIELD_KIND[k] === 'services' || FIELD_KIND[k] === 'choice' || FIELD_KIND[k] === 'id') return v;
   return v === null ? null : String(v);
 };
 
@@ -391,7 +395,7 @@ export default async function projectRoutes(app) {
   function badDeploySkill(body) {
     const ds = body?.deploy_skill;
     if (ds === undefined || ds === null || ds === '') return null;
-    if (SKILL_NAME_RE.test(String(ds))) return null;
+    if ((typeof ds === 'string' || typeof ds === 'number') && SKILL_NAME_RE.test(String(ds))) return null;
     return 'deploy_skill: the skill name only (latin letters, digits, hyphen, underscore), no paths';
   }
 
@@ -507,6 +511,8 @@ export default async function projectRoutes(app) {
   });
 
   app.post('/api/projects/clone', async (req, reply) => {
+    const odd = textProblem(req.body, ['url', 'name']);
+    if (odd) return reply.code(400).send(odd);
     const url = String(req.body?.url || '').trim();
     let name = String(req.body?.name || '').trim();
     if (!/^(https:\/\/|git@)[\w.@:/~-]+$/.test(url)) return reply.code(400).send({ error: 'git URL: https://… or git@…' });
@@ -524,6 +530,8 @@ export default async function projectRoutes(app) {
   });
 
   app.post('/api/projects/server-git', async (req, reply) => {
+    const odd = textProblem(req.body, ['server', 'path']);
+    if (odd) return reply.code(400).send(odd);
     const server = String(req.body?.server || '').trim();
     const path = String(req.body?.path || '').trim();
     if (!server || !path) return reply.code(400).send({ error: 'server and path are required' });
@@ -551,6 +559,8 @@ export default async function projectRoutes(app) {
   }));
 
   app.post('/api/projects/ssh-check', async (req, reply) => {
+    const odd = textProblem(req.body, ['server', 'path']);
+    if (odd) return reply.code(400).send(odd);
     const server = String(req.body?.server || '').trim();
     const path = String(req.body?.path || '').trim();
     if (!server) return reply.code(400).send({ error: 'server is required' });
@@ -715,7 +725,8 @@ export default async function projectRoutes(app) {
       values.push(p.id);
       db.prepare(`UPDATE projects SET ${updates.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...values);
     }
-    const fresh = resolveProject(req.params.slug);
+    // by id: the address may be the prefix this very request has changed — looked up by it again, nothing was found and the answer never came
+    const fresh = db.prepare('SELECT * FROM projects WHERE id = ?').get(p.id);
     if (req.body?.path !== undefined && req.body.path !== p.path) {
       forgetRepoBase(p.path);
       forgetRepoBase(fresh.path);

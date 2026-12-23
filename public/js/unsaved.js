@@ -114,7 +114,7 @@ export const TURN_WAIT_MS = 15000;
 export function createTurns(waitMs = TURN_WAIT_MS) {
   const last = new Map();
   const capped = (p) => new Promise((ok) => { const t = setTimeout(ok, waitMs); p.then(() => { clearTimeout(t); ok(); }); });
-  return (key, send) => {
+  const turn = (key, send) => {
     const before = last.get(key);
     const run = (before ? capped(before) : Promise.resolve()).then(send);
     const settled = run.then(() => {}, () => {});
@@ -122,6 +122,10 @@ export function createTurns(waitMs = TURN_WAIT_MS) {
     settled.then(() => { if (last.get(key) === settled) last.delete(key); });
     return run;
   };
+  /** The sends of `key` not answered yet, as one promise (it waits no longer than `waitMs`), or null: a read of the task
+      that must not be older than them. A read takes no turn itself — an edit never waits for one. */
+  turn.pending = (key) => (last.has(key) ? capped(last.get(key)) : null);
+  return turn;
 }
 
 export function createRetryQueue() {
@@ -253,11 +257,13 @@ const KNOWN = [
   [/ is already checking this project$/, 'another check of this project is open — finish or cancel it first', { refresh: true }],
   [/^too many messages wait for this Claude already$/, 'too many messages already wait for this Claude — take one back or wait until it is free'],
   [/^Claude asks a question — answer it first$/, 'Claude asks a question — answer it first'],
+  [/^Claude does not ask this any more/, 'Claude does not ask this any more — nothing was answered'],
   [/^Claude is not at work — there is nothing to stop$/, 'Claude is not at work any more — there is nothing to stop'],
   [/^Claude is being stopped already$/, 'Claude is being stopped already'],
   [/^Claude's input field is not on its screen/, 'Claude\'s input field is not on its screen — it may be asking a question; nothing was typed'],
   [/^the words did not show in Claude's input field/, 'the words did not show in Claude\'s input field — nothing was sent, try again'],
   [/^the words are in Claude's input field, but Enter did not send them/, 'the words are in Claude\'s input field but did not go — press Enter in its terminal'],
+  [/^tmux failed right after Enter/, 'the terminal failed right after Enter, so the words may have reached Claude — look at the chat before sending them again'],
   [/^Claude did not write this command in this chat/, 'Claude did not write this command in this chat — nothing was run'],
   [/^no terminal to open on this computer/, 'there is no terminal to open on this computer — copy the command instead'],
   [/^the project has no folder on this computer — the command would run/, 'the project has no folder on this computer — set it in the project, or copy the command'],

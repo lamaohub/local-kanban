@@ -674,9 +674,14 @@ const commands = {
   async add() {
     const flagVals = new Set();
     ['-d', '-p', '-s', '--epic', '--batch'].forEach((f) => { const i = args.indexOf(f); if (i >= 0) flagVals.add(i + 1); });
-    const pos = args.filter((a, i) => !a.startsWith('-') && !flagVals.has(i));
+    const usage = 'kb add <project> "title" [-d "description"] [-p high|med|low] [-s todo] [--epic <key> --batch <n|"title">]';
+    const isFlag = (a) => /^--?[a-z]/i.test(a); // «- a title» and «-5°» are words
+    const odd = args.find((a, i) => isFlag(a) && !flagVals.has(i) && !['-d', '-p', '-s', '--epic', '--batch'].includes(a));
+    if (odd) die(`kb: add does not know ${odd} — no task was made\n${usage}`);
+    const pos = args.filter((a, i) => !isFlag(a) && !flagVals.has(i));
     const [proj, title] = pos;
-    if (!proj || !title) die('kb add <project> "title" [-d "description"] [-p high|med|low] [-s todo] [--epic <key> --batch <n|"title">]');
+    if (!proj || !title) die(usage);
+    if (pos.length > 2) die(`kb: the title is one argument, put it in quotes — no task was made\n${usage}`);
     const ei = args.indexOf('--epic');
     const bi = args.indexOf('--batch');
     const epicKey = ei >= 0 ? key(args[ei + 1] || '') : null;
@@ -837,9 +842,10 @@ const commands = {
       if (!epicKey) die(`kb: ${t.key} lies in no batch — name its epic: kb batch ${t.key} ${word} --epic <key>`);
       epicKey = key(epicKey);
     }
+    const placed = await api('GET', `/api/tasks/${k}`, null, TASK); // named by its number or an earlier key, it is found in the answer by its id
     const body = word === '-' ? { key: id, batch: null } : { key: id, batch_name: word };
     const v = await api('POST', `/api/tasks/${epicKey}/epic/place`, body, EPIC);
-    const b = v.batches.find((x) => x.tasks.some((y) => y.key.toLowerCase() === String(id).toLowerCase()));
+    const b = v.batches.find((x) => x.tasks.some((y) => y.id === placed.id));
     console.log(`${id} ${b ? `${batchName(b)} of ${v.key}` : `in no batch of ${v.key}`}`);
   },
 
@@ -1038,6 +1044,10 @@ const commands = {
 
 // `__proto__` — they come from the prototype — and `kb constructor` exited with 1 ("the board is not
 // responding") and a raw stack.
+const TAKES = { review: 2, desc: 2, note: 2, block: 2, unblock: 1, done: 1, cancel: 1, rm: 1, mv: 2, pri: 2, link: 3, unlink: 2, check: 2, uncheck: 2 };
+if (Object.hasOwn(TAKES, cmd || '') && args.length > TAKES[cmd]) {
+  die(`kb: ${cmd} takes ${TAKES[cmd]} argument${TAKES[cmd] === 1 ? '' : 's'}, not ${args.length} — text with spaces goes in quotes, one task a command; nothing was written`);
+}
 if (!cmd || !Object.hasOwn(commands, cmd)) {
   die('kb p|ls|next|take|show|add|mv|review|done|cancel|pri|lbl|desc|note|plan|batch|link|unlink|check|uncheck|block|unblock|rm|info|profiles|profile|svc|sync|retry|statusline|hook');
 }

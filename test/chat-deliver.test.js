@@ -137,6 +137,13 @@ test('words with a row of rules in them reach Claude — the row is not the fiel
   assert.deepEqual(f.sent(), [text]);
 });
 
+// them handed the rest over as keys pressed
+test('words with control characters and terminal colours reach Claude without them', { skip }, async () => {
+  const f = await field();
+  assert.deepEqual(await phantom.deliverChat(f.sid, { text: 'exam\x02ple \x1b[31mred\x1b[0m\ttab\x1b[201~ after' }), { err: null });
+  assert.deepEqual(f.sent(), ['example red\ttab after']);
+});
+
 // knows them only by `entered`, which the delivery and sayToTerminal pass on. Here Claude takes the words and its terminal
 // goes at once: the look after Enter fails.
 test('words whose terminal failed after Enter are said to have been entered, all the way to the chat\'s queue', { skip }, async () => {

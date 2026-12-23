@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { db } from './db.js';
 import { bus, emit } from './bus.js';
 import { findTranscript, isBoardSession, taskSessions } from './claude-sessions.js';
+import { ownCopy } from './term-screens.js';
 
 const WORKING = new Set(['prep', 'doing', 'deploy']);
 const ACTIVE = new Set(['doing', 'deploy']); // in work, not only queued
@@ -236,8 +237,17 @@ async function readMore(path) {
   let st;
   try { st = await stat(path); } catch { return []; }
   let c = parsed.get(path);
-  if (!c || st.size < c.size) c = { size: 0, items: [], rest: Buffer.alloc(0) }; // rewritten — start over
-  if (st.size > c.size) await readTail(path, c, st.size, (d) => { for (const it of lineItems(d)) c.items.push(it); });
+  if (!c || st.size < c.size) c = { size: 0, items: [], rest: Buffer.alloc(0), asks: new Set() }; // rewritten — start over
+  if (st.size > c.size) {
+    await readTail(path, c, st.size, (d) => {
+      for (const it of lineItems(d)) {
+        // command's whole output — 61 MB kept of a transcript of 62. What a step returned is shown only for a question
+        if (it.kind === 'tool' && it.tool === 'AskUserQuestion') c.asks.add(it.id);
+        it.text = it.kind === 'result' && !c.asks.has(it.id) ? '' : ownCopy(it.text);
+        c.items.push(it);
+      }
+    });
+  }
   parsed.delete(path);
   parsed.set(path, c); // most recent last; the oldest goes first when the cache is full
   if (parsed.size > PARSED_MAX) parsed.delete(parsed.keys().next().value);

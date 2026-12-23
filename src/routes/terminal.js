@@ -1,9 +1,10 @@
 import { resolveTask } from './tasks.js';
-import { sayToTerminal } from '../terminal-say.js';
+import { sayToTerminal, stillAsked } from '../terminal-say.js';
 import { typing } from '../chat-queue.js';
 import { COLS_MAX, COLS_MIN, KEYS, REPLY_MAX, foreign, noteLook, otherBoardRefusal, phantomMessage, phantomResize, phantomStop, questionOpen, taskTerminal, tmuxRefusal, widthFor } from '../phantom.js';
 import { logError } from '../db.js';
 import { scalarQuery } from '../query-params.js';
+import { SESSION_ID_RE } from '../claude-sessions.js';
 import { createScreens } from '../term-screens.js';
 import { stoppedByPerson } from '../auto-resume.js';
 import { timed } from '../slow-watch.js';
@@ -42,18 +43,23 @@ export default async function terminalRoutes(app) {
 
   app.post('/api/tasks/:id/terminal', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    const { text, key } = req.body || {};
+    const { text, key, asked } = req.body || {};
     if (text !== undefined && (typeof text !== 'string' || text.length > REPLY_MAX || text.includes('\0'))) {
       return reply.code(400).send({ error: `text: at most ${REPLY_MAX} characters, no NUL` });
     }
     if (key !== undefined && !KEYS.has(key)) return reply.code(400).send({ error: `key: one of ${[...KEYS].join(', ')}` });
     if (!text && !key) return reply.code(400).send({ error: 'text or key' });
-    const term = await taskTerminal(t.id);
+    const { session } = req.body;
+    if (session !== undefined && !(typeof session === 'string' && SESSION_ID_RE.test(session))) return reply.code(400).send({ error: 'session: a session id' });
+    if (asked !== undefined && !(typeof asked?.text === 'string' && Array.isArray(asked.options))) return reply.code(400).send({ error: 'asked: {text, options}' });
+    const term = await taskTerminal(t.id, { session });
     if (!term) return reply.code(404).send({ error: 'no Claude of the board works on this task' });
     if (term.unknown) return reply.code(409).send(tmuxRefusal(term));
     if (term.dead) return reply.code(409).send({ error: 'Claude has exited in this terminal' });
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
-    const r = await typing(term.session, () => sayToTerminal(t, term.session, { text, key, checked: true }));
+    const r = await typing(term.session, async () => (asked && !(await stillAsked(term.session, asked)) ? { refused: 'asked' }
+      : sayToTerminal(t, term.session, { text, key, checked: true })));
+    if (r.refused === 'asked') return reply.code(409).send({ error: 'Claude does not ask this any more — nothing was answered', reason: 'asked' });
     if (r.refused) return reply.code(409).send(r.refused === 'other-board' ? otherBoardRefusal(r) : tmuxRefusal({}));
     if (r.err) {
       logError('server', 'terminal', `typing into the terminal failed: ${r.err.message}`, r.text);
@@ -87,7 +93,10 @@ export default async function terminalRoutes(app) {
 
   app.delete('/api/tasks/:id/terminal', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    const term = await taskTerminal(t.id);
+    const q = scalarQuery(req.query, ['session']);
+    const { session } = q.values || {};
+    if (q.error || (session !== undefined && !SESSION_ID_RE.test(session))) return reply.code(400).send({ error: q.error || 'session: a session id' });
+    const term = await taskTerminal(t.id, { session });
     if (!term) return reply.code(404).send({ error: 'no Claude of the board works on this task' });
     if (term.unknown) return reply.code(409).send(tmuxRefusal(term)); // whose it is cannot be told either
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));

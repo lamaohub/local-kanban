@@ -198,7 +198,7 @@ test('a column closed by its ✕ stays gone while /api/now still has the run, an
   assert.equal(box.closed.has('s1'), false, 'a closed session the server dropped is remembered on');
   const src = readFileSync(new URL('../public/js/now-terms.js', import.meta.url), 'utf8');
   assert.match(src, /now-col-close[\s\S]*now-col-open/, 'the ✕ is not left of "Open in the card"');
-  assert.match(src, /api\('DELETE', `\/api\/tasks\/\$\{seg\(c\.key\)\}\/terminal`/, 'the ✕ does not close the terminal');
+  assert.match(src, /api\('DELETE', `\/api\/tasks\/\$\{seg\(c\.key\)\}\/terminal\$\{session/, 'the ✕ does not close the terminal');
   assert.match(src, /if \(!ended && !await styledConfirm\(/, 'a live Claude is stopped without asking');
   const now = readFileSync(new URL('../public/js/now.js', import.meta.url), 'utf8');
   assert.match(now, /const live = openRuns\(runsOf\(view, d\.runs\)\)/, 'the section draws the closed column again');

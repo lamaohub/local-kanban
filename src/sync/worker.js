@@ -30,7 +30,8 @@ export async function processOp(row, api = github) {
     : null;
   const slug = task?.project || payload.project;
   let project = db.prepare('SELECT * FROM projects WHERE slug = ?').get(slug);
-  if (!project) return;
+  // delete_issue needs no project: the demo is deleted together with its own, and its issues stayed open
+  if (!project && row.op !== 'delete_issue') return;
 
   const data = { ...payload, ...(task ? {
     title: task.title, description: task.description, status: task.status,

@@ -468,3 +468,32 @@ test('the WAL file of the board is cut back after a large write, not kept at its
     assert.ok(statSync(wal).size <= WAL_LIMIT_BYTES, `the WAL file stayed at ${statSync(wal).size} bytes`);
   } finally { db.exec('DROP TABLE wal_probe'); }
 });
+
+// the copy of the attachments ran outside any `try` once today's snapshot was there: one file it could not copy (rights, a full
+// disk) ended the process — at the start, which pm2 repeats for ever, or ten minutes after a snapshot whose copy had failed
+test('an attachment that cannot be copied does not take a starting board down: it runs, and says what failed', async (t) => {
+  if (process.getuid?.() === 0) { t.skip('root reads everything'); return; }
+  const { spawn } = await import('node:child_process');
+  const { chmodSync, mkdtempSync } = await import('node:fs');
+  const { createServer } = await import('node:net');
+  const own = mkdtempSync(join(tmp, 'board-'));
+  mkdirSync(join(own, 'attachments', '1'), { recursive: true });
+  mkdirSync(join(own, 'backups'), { recursive: true });
+  const locked = join(own, 'attachments', '1', '1.png');
+  writeFileSync(locked, 'PNGDATA');
+  chmodSync(locked, 0o000);
+  writeFileSync(join(own, 'backups', `kanban-${localDay()}.db`), 'x'); // today's snapshot is there already
+  const port = await new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => r(p)); }); });
+  const env = { ...process.env, PORT: String(port), KB_DATA_DIR: own, KB_LOCAL_ROOT: own, KB_CLAUDE_DIR: own, KB_GH_BIN: join(own, 'no-gh'), KB_TMUX_SOCKET: `kb-test-${process.pid}` };
+  delete env.KB_PREVIEW_TTL_MS;
+  const board = spawn(process.execPath, [new URL('../src/server.js', import.meta.url).pathname], { env, stdio: 'ignore' });
+  try {
+    let got = null;
+    for (let i = 0; i < 100 && board.exitCode === null && !got?.last_error; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      got = await fetch(`http://127.0.0.1:${port}/api/backups`).then((r) => r.json()).catch(() => null);
+    }
+    assert.equal(board.exitCode, null, `the board exited with code ${board.exitCode}`);
+    assert.match(got?.last_error || '', /EACCES/, 'the section Backups says nothing of the failure');
+  } finally { board.kill(); chmodSync(locked, 0o600); }
+});

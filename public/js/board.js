@@ -2,7 +2,7 @@
 import { lineOutOfSight, writeLines } from './link-lines.js';
 import { $, ALL, ALL_STATUSES, readyInUse, statusesFor, api, DONE_LIMIT, esc, ic, LABEL_COLORS, LABEL_SELECTABLE, noteUnsaved, popoverPlacement, PRI_ICON, PRI_LEVELS, seg, state, tr } from './core.js';
 import { markKbCursor, openCardMenu, openDrawer, openDrawerNew, openMovePicker, setKbCursor, statusOptionList } from './drawer.js';
-import { columnComparator, DEFAULT_SORT, dropPatch, orderColumn, slotBefore, sortMode } from './order.js';
+import { DEFAULT_SORT, dropPatch, orderColumn, slotBefore, slotPositions, sortMode } from './order.js';
 import { inSearch } from './live-rules.js';
 import { forClaude, isManual } from './launch-rules.js';
 import { epicBadge } from './epic-rules.js';
@@ -603,12 +603,18 @@ export function refusedManyText(head, refused, t = tr) {
 function sayRefusedMany(head, refused) {
   if (refused.length) styledAlert(refusedManyText(head, refused));
 }
-async function multiPatchEach(bodyFor, head = 'Not saved') {
-  const tasks = selectedTaskList();
+async function refusedOf(tasks, send) {
   const refused = [];
   for (const t of tasks) {
-    try { await api('PATCH', `/api/tasks/${seg(t.key)}`, bodyFor(t), { quiet: true }); } catch (e) { refused.push({ key: t.key, e }); }
+    try { await send(t); } catch (e) {
+      const open = e?.status === 409 && e.body?.reason === 'check-open' && e.body.key;
+      refused.push({ key: t.key, e, ...(open ? { why: `${tr('That project already has an open check:')} ${open}` } : {}) });
+    }
   }
+  return refused;
+}
+async function multiPatchEach(bodyFor, head = 'Not saved') {
+  const refused = await refusedOf(selectedTaskList(), (t) => api('PATCH', `/api/tasks/${seg(t.key)}`, bodyFor(t), { quiet: true }));
   await refresh();
   sayRefusedMany(head, refused);
 }
@@ -618,6 +624,7 @@ function renderMultiSub(title, optsHTML, onPick) {
   box.querySelector('[data-back]').onclick = () => renderMultiPanel();
   box.querySelectorAll('.cm-opt').forEach((o) => { o.onclick = () => onPick(o); });
 }
+let duplicating = false;
 export async function multiAction(act, btn) {
   const tasks = selectedTaskList();
   if (!tasks.length) return;
@@ -658,23 +665,29 @@ export async function multiAction(act, btn) {
   if (act === 'link') {
     if (tasks.length < 2) return;
     const [head, ...rest] = tasks;
-    for (const t of rest) { try { await api('POST', `/api/tasks/${seg(head.key)}/links`, { key: t.key, rel: 'related' }, { quiet: true }); } catch {  } }
+    const refused = await refusedOf(rest, (t) => api('POST', `/api/tasks/${seg(head.key)}/links`, { key: t.key, rel: 'related' }, { quiet: true }));
     await refresh();
     renderMultiPanel();
+    sayRefusedMany('Not linked', refused);
     return;
   }
   if (act === 'move') { openMovePicker(tasks.map((t) => t.key)); return; }
   if (act === 'dup') {
-    for (const t of tasks) { try { await api('POST', `/api/tasks/${seg(t.key)}/duplicate`, undefined, { quiet: true }); } catch {  } }
+    if (duplicating) return;
+    duplicating = true;
+    let refused;
+    try { refused = await refusedOf(tasks, (t) => api('POST', `/api/tasks/${seg(t.key)}/duplicate`, undefined, { quiet: true })); } finally { duplicating = false; }
     clearSelection();
     await refresh();
+    sayRefusedMany('Could not duplicate', refused);
     return;
   }
   if (act === 'del') {
     if (!await styledConfirm(`${tr('Delete')} ${tasks.length} ${plural(tasks.length, 'task to delete', 'tasks')} ${tr('permanently?')}`, { okLabel: tr('Delete'), danger: true })) return;
-    for (const t of tasks) { try { await api('DELETE', `/api/tasks/${seg(t.key)}`); } catch {  } }
+    const refused = await refusedOf(tasks, (t) => api('DELETE', `/api/tasks/${seg(t.key)}`, undefined, { quiet: true }));
     clearSelection();
     await refresh();
+    sayRefusedMany('Not deleted', refused.filter(({ e }) => !refusalText(e).gone)); // gone already — what was asked
   }
 }
 
@@ -929,6 +942,19 @@ setInterval(() => {
   }
 }, 1000);
 
+/** The tasks of the column as its cards stand on the screen, without `except`. */
+export function shownTasks(body, except = []) {
+  const out = new Set(except.map((t) => t.id));
+  return [...body.querySelectorAll('.card')].map((c) => Number(c.dataset.id)).filter((id) => !out.has(id))
+    .map((id) => state.tasks.find((x) => x.id === id)).filter(Boolean);
+}
+// the positions of the tasks dropped at height `y` of a column
+function dropPositions(body, y, moved) {
+  const shown = shownTasks(body, moved);
+  const at = shown.findIndex((t) => { const c = body.querySelector(`.card[data-id="${t.id}"]`); return y < c.getBoundingClientRect().top + c.offsetHeight / 2; });
+  return slotPositions(shown, at === -1 ? shown.length : at, moved);
+}
+
 async function onDrop(e, status, body) {
   e.preventDefault();
   body.classList.remove('dragover');
@@ -942,14 +968,7 @@ async function onDrop(e, status, body) {
   if (fixedOrder && t.status === status) { dropPh.remove(); return; }
   let position;
   if (!fixedOrder) {
-    const cards = [...body.querySelectorAll('.card')].filter((c) => Number(c.dataset.id) !== id);
-    const y = e.clientY;
-    let idx = cards.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);
-    if (idx === -1) idx = cards.length;
-    const colTasks = state.tasks.filter((x) => x.status === status && x.id !== id).sort(columnComparator(DEFAULT_SORT));
-    const prev = colTasks[idx - 1]?.position ?? 0;
-    const next = colTasks[idx]?.position ?? prev + 2;
-    position = (prev + next) / 2;
+    position = dropPositions(body, e.clientY, [t]).get(id);
   }
   const patch = dropPatch(t.status, status, position);
   dropSends = true;
@@ -986,22 +1005,14 @@ async function onDropGroup(e, status, body) {
     .map((t) => ({ key: t.key, why: moveBlocked(t.status, status, { manual: taskIsNoclaude(t) }) || tr('Claude moves these columns itself') }));
   if (!movable.length) { dropPh.remove(); sayRefusedMany('Not moved', failed); return; }
 
-  const draggedSet = new Set(movable.map((t) => t.id));
-  const cards = [...body.querySelectorAll('.card')].filter((c) => !draggedSet.has(Number(c.dataset.id)));
-  const y = e.clientY;
-  let idx = cards.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);
-  if (idx === -1) idx = cards.length;
-  const colTasks = state.tasks.filter((x) => x.status === status && !draggedSet.has(x.id)).sort(columnComparator(DEFAULT_SORT));
-  const prev = colTasks[idx - 1]?.position ?? 0;
-  const next = colTasks[idx]?.position ?? prev + movable.length + 1;
-  const step = (next - prev) / (movable.length + 1);
+  const positions = dropPositions(body, e.clientY, movable);
   const fixedOrder = colSort(status) !== DEFAULT_SORT;
 
   dropPh.remove();
   dropSends = true;
   for (let i = 0; i < movable.length; i++) {
     if (fixedOrder && movable[i].status === status) continue;
-    try { await api('PATCH', `/api/tasks/${seg(movable[i].id)}`, fixedOrder ? { status } : { status, position: prev + step * (i + 1) }, { quiet: true }); }
+    try { await api('PATCH', `/api/tasks/${seg(movable[i].id)}`, fixedOrder ? { status } : { status, position: positions.get(movable[i].id) }, { quiet: true }); }
     catch (e) { failed.push({ key: movable[i].key, e }); }
   }
   clearSelection();

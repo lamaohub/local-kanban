@@ -10,6 +10,7 @@ import { getSetting, openSettingsModal } from './settings.js';
 import { renderSidebar, selectProject, styledAlert } from './sidebar.js';
 import { refusalLine } from './unsaved.js';
 import { failWord } from './review-rules.js';
+import { localStore } from './store.js';
 
 const CHECK_KIND = 'finished-check';
 const SCHEDULED = new Set(['schedule-check', 'schedule-groom']);
@@ -138,7 +139,7 @@ function paintKind() {
 }
 function wireForm() {
   buildSelect($('auto-kind'), { value: formKind, options: KIND_NAMES.map(([value, label]) => ({ value, label: tr(label) })),
-    onChange: (v) => { formKind = v; freeSig = ''; paintKind(); paint(); } });
+    onChange: (v) => { formKind = v; freeSig = ''; offer = true; paintKind(); paint(); } });
   buildSelect($('auto-day'), { value: formDay, options: [{ value: 'every', label: tr('Every day') }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => ({ value: String(d), label: tr(DAYS[d]) }))],
     onChange: (v) => { formDay = v; } });
   paintKind();
@@ -189,6 +190,8 @@ function endedHTML(r) {
 
 const picked = new Set();
 let freeSig = '';
+let offer = true;
+let adding = false;
 /* The form is drawn once per opening and kept: the section repaints on every event of the board (it is a special view,
    and the 5 s look of the server sends its own), and a form drawn anew took the focus out of the minutes field and
    closed the open list of projects under the hand (review). Only the list of rules is drawn again. */
@@ -207,6 +210,7 @@ function paint() {
     box.innerHTML = `<div class="now-wrap">${newRuleHTML()}${extrasHTML()}<div id="auto-list" class="auto-list"></div></div>`;
     wireExtras();
     freeSig = '';
+    offer = true;
     $('auto-add').onclick = () => addRule($('auto-add'));
     $('auto-repeat').onchange = paintKind;
     wireForm();
@@ -225,7 +229,8 @@ function paint() {
   if (sig !== freeSig) {
     freeSig = sig;
     for (const slug of picked) if (!free.some((p) => p.slug === slug)) picked.delete(slug);
-    if (!picked.size) { const first = free.find((p) => p.slug === state.lastProject) || free[0]; if (first) picked.add(first.slug); }
+    if (!picked.size && offer) { const last = localStore.getItem('kb.ui.lastProject'); const first = free.find((p) => p.slug === last) || free[0]; if (first) picked.add(first.slug); }
+    if (picked.size) offer = false;
     $('auto-picks').innerHTML = free.map((p) => `<label class="auto-pick"><input type="checkbox" value="${esc(p.slug)}"${picked.has(p.slug) ? ' checked' : ''}><span>${esc(p.name || p.slug)}</span></label>`).join('')
       || `<span class="muted">${tr('no project is free')}</span>`;
     $('auto-picks').querySelectorAll('input').forEach((b) => { b.onchange = () => { if (b.checked) picked.add(b.value); else picked.delete(b.value); paintPicks(); }; });
@@ -242,7 +247,7 @@ function paint() {
 
 function paintPicks() {
   const boxes = [...document.querySelectorAll('#auto-picks input')];
-  $('auto-add').disabled = !picked.size;
+  $('auto-add').disabled = !picked.size || adding;
   $('auto-all').textContent = tr(boxes.length && boxes.every((b) => b.checked) ? 'Clear' : 'All projects');
   $('auto-all').hidden = boxes.length < 2;
 }
@@ -250,8 +255,9 @@ function paintPicks() {
 const BACK_WORDS = 'Each task that does not pass goes back to work by itself: write what is wrong with kb note <KEY>, then kb mv <KEY> todo.';
 async function addRule(btn) {
   const min = Number($('auto-min').value);
-  if (!picked.size) return;
+  if (!picked.size || adding) return;
   if (!SCHEDULED.has(formKind) && (!Number.isInteger(min) || min < 0 || min > 120)) { styledAlert(tr('The pause is whole minutes, from 0 to 120.')); return; }
+  adding = true; // the event of each rule draws the form again: it must not wake the button in the middle
   btn.disabled = true;
   const check = formKind === CHECK_KIND;
   const repeat = check && $('auto-repeat').checked;
@@ -272,6 +278,7 @@ async function addRule(btn) {
       }, { quiet: true });
     } catch (e) { refused.push(`${projectName(project)}: ${refusalLine('Could not add the automation', e, tr)}`); }
   }
+  adding = false;
   btn.disabled = !picked.size;
   if (last) applyAutomations(last);
   if (refused.length) styledAlert(refused.join('\n'));

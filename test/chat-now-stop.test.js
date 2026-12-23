@@ -150,6 +150,26 @@ test('a question on the screen comes to the chat as a choice: its text and its o
   assert.equal((await look()).choice, undefined, 'a choice over a Claude at work');
 });
 
+// up: a click on the old form pressed its number — «Yes» to a question nobody had read
+test('a click on the form of a question that is no longer asked answers nothing', { skip }, async () => {
+  await show(QUESTION, 'busy');
+  const { choice } = await look();
+  const asked = { text: choice.text, options: choice.options.map((o) => o.label) };
+  await show(' Do you want to run rm -rf build?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend\n', 'busy');
+  const n0 = typed().length;
+  const r = await post('/api/tasks/CT-1/terminal', { text: '1', asked });
+  assert.equal(r.statusCode, 409, r.body);
+  assert.equal(r.json().reason, 'asked');
+  await show(BUSY, 'busy'); // no question at all
+  assert.equal((await post('/api/tasks/CT-1/terminal', { text: '1', asked })).statusCode, 409);
+  assert.equal(typedSince(n0), '', 'a number was pressed for another question');
+  assert.equal((await post('/api/tasks/CT-1/terminal', { text: '1', asked: 'x' })).statusCode, 400);
+  await show(QUESTION, 'busy');
+  assert.equal((await post('/api/tasks/CT-1/terminal', { text: '1', asked })).statusCode, 200);
+  await reached(n0, (t) => t.includes('1'));
+  assert.equal(vis(typedSince(n0)), '1');
+});
+
 test('the registry says waiting (a question), a field IS drawn — now must still type nothing', { skip }, async () => {
   await show(BUSY, 'waiting');
   const st = (await look()).state;
