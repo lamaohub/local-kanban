@@ -1,5 +1,5 @@
 import { SIDE_DOORS, gateOfProject, labelDodges, skipsReady, workedSince } from '../ready-gate.js';
-import { batchesOf, boardMovedLast, closedSincePlaced, epicMove, epicOf, epicSummaries, epicView, markMoved, planMeta } from '../epics.js';
+import { batchesOf, boardMovedLast, epicMove, epicOf, epicSummaries, epicView, handedSincePlaced, markMoved, planMeta } from '../epics.js';
 import { execFile } from 'node:child_process';
 import { writeFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -326,7 +326,7 @@ export function followEpic(epicId) {
   const epic = resolveTask(String(epicId));
   if (!epic) return;
   const subs = db.prepare('SELECT t.status FROM batch_tasks bt JOIN epic_batches b ON b.id = bt.batch_id JOIN tasks t ON t.id = bt.task_id WHERE b.epic_id = ?').all(epicId).map((r) => r.status);
-  const to = epicMove(epic.status, subs, boardMovedLast(epicId), closedSincePlaced(epicId));
+  const to = epicMove(epic.status, subs, boardMovedLast(epicId), handedSincePlaced(epicId));
   if (to) {
     const b = { status: to };
     const plan = planPatch(epic, b, null, { epic: true });

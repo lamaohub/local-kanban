@@ -95,6 +95,7 @@ as arrays of objects. Nested-route params follow one scheme: `:commentId`, `:att
 | `GET /api/tasks/:key/chat/picture/:toolId?session=` | the picture file a `Read` step of the task's session read — found by the step's id (`pic` of the step), never by a path: a picture type (png, jpg, gif, webp), a file, at most 25 MB; a step that failed has none (404) |
 | `GET /api/tasks/:key/chat/doc/:toolId?session=` | the Markdown file a `Write` or `Edit` step of the task's session changed — found by the step's id (`doc` of the step), never by a path: a `.md`/`.markdown` file (the file a link leads to must be one too), at most 2 MB. `{name, text}` |
 | `GET /api/tasks/:key/chat/image/:ref?session=` | a picture the person sent in a turn of the task's session — Claude Code keeps it in the transcript itself; `ref` is one of the turn's `shots`: a picture type its own bytes confirm, at most 25 MB; anything the chat does not offer is 404 |
+| `POST /api/open-path` | `{path}` — a full path or `~/…` shown in the file manager of the board's computer: a folder opens, a file (and an app) is only shown in its folder, never started. From the board's page only, the owner only; 404 `reason: 'no-path'` when nothing is there, 501 on a system without a known file manager |
 | `GET /api/launch` | `{board, desktop, terminal, cli}` — which ways of starting Claude this machine has |
 | `POST /api/launch` | start Claude: `{mode: board, text, project, keys?, permission?, effort?, model?, attempt?}` (inside the board; `attempt: n` — in that attempt's copy, beside the task's other Claude, moving nothing) or `{mode: desktop\|terminal, text, project?}` (`effort?`, `model?` for terminal), or open a session that worked on a task: `{mode: desktop, host}` / `{mode: terminal, resume, project?}` — see below |
 | `GET /api/tasks/:key/terminal` | the board's own Claude on this task: `{session, dead, exit?, cols, screen, wraps, links, v}`, or `{session: null}`; `?cols=` lays its window out for a screen that wide, `?seen=<v>` answers `{same: true, v}` while nothing changed — see below |
@@ -212,8 +213,8 @@ batch's `batch`, unless `force`; nothing to start — 409 `nothing`. `POST …/b
 Starting and stopping are the owner's only. The list and `task.updated` carry `epic: {batches_n, tasks_n, closed_n, current}`
 on an epic (`current` — the first batch not through, `null` when all are) and `null` on any other task; the card carries
 `epic` with the batches as above and, on a sub-task in a batch, `batch: {epic, n, title, batches_n}`. The board moves an epic
-itself: into `review` once every task of its batches is closed and one at least was done, back to `todo` when one opens
-again — only from a Review it gave. `POST /api/tasks/take` never takes an epic and names the epics left in To do as `epics`.
+itself: from `backlog`, `todo` or `prep` into `review` once every task of its batches is handed in (`review`, `done` or
+`cancelled`, not all of them cancelled), back to `todo` when one goes back to work — only from a Review it gave. `POST /api/tasks/take` never takes an epic and names the epics left in To do as `epics`.
 
 **Automations** (`GET /api/automations`) is `{on, rules, now}`. A rule is `{id, project, project_name, kind, delay_s,
 state, created_at, ended_at, error, check_key, check_status, repeat}`, times in milliseconds; a repeating rule stays waiting after its check and adds `fires_n`, `fires_max` — its checks of the last 24 hours and their limit; `state` is `armed`, `fired`,

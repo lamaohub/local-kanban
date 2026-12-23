@@ -320,9 +320,9 @@ CREATE TABLE IF NOT EXISTS batch_tasks (
   position    REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_batch_tasks_batch ON batch_tasks(batch_id, position);
--- When a task came into a batch of its present epic: the last task_events id at that moment. A close journalled before it
+-- When a task came into a batch of its present epic: the last task_events id at that moment. A hand-in or a close journalled before it
 -- is no work of the epic — a closed task put into a batch does not send the epic to Review (epicMove). No row — a task
--- placed before this table: any close counts. A table of its own, not a column: no migration step.
+-- placed before this table: any of them counts. A table of its own, not a column: no migration step.
 CREATE TABLE IF NOT EXISTS batch_placed (
   task_id     INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   event_id    INTEGER NOT NULL

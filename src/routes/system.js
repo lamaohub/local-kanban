@@ -12,6 +12,8 @@ import { LABELS, MANAGED_LABELS, gh as ghCli } from '../sync/github.js';
 import { listBackups, backupNow, backupPath, backupState, ATTACH_MIRROR } from '../backup.js';
 import { inspectBackup, startPreview, stopPreview, currentPreview, UPLOAD_PREFIX } from '../restore.js';
 import { langOverride, ghOwnerEnv, ghRepoEnv, launchDryRun, PORT } from '../config.js';
+import { fromBoardPage } from './claude.js';
+import { openPathProblem, openPathSpec } from '../open-path.js';
 import { claudeWord, launchOptions, launchProblem, launchSpec, runLaunch } from '../launch.js';
 import { TMUX_COMMAND_MAX, answerTrust, boardProblem, claudeAtPrompt, folderTrusted, phantomSend, lookedLately, markTaskless, phantomAvailable, phantomPane, phantomSpec, phantomStop, otherBoard, otherBoardRefusal, runPhantom, startedHere, taskTerminal, tmuxBin, tmuxCommandBytes, tmuxRefusal, startRefusal } from '../phantom.js';
 import { ADOPT_TOKEN, freshTerminalSessions, isBoardSession, markBoardSession, markResumed, prepHolder, tieLaunched } from '../claude-sessions.js';
@@ -544,6 +546,23 @@ export default async function systemRoutes(app) {
     return manualRefusal(tasks) || checkRefusal(tasks) || { tasks };
   };
   const taskCopy = (p, tasks) => taskFolder(p, tasks, { dry: launchDryRun() });
+  app.post('/api/open-path', async (req, reply) => {
+    if (!fromBoardPage(req)) return reply.code(403).send({ error: 'a folder is opened only from the board\'s page' });
+    const path = req.body?.path;
+    const wrong = openPathProblem(path);
+    if (wrong) return reply.code(400).send({ error: wrong, field: 'path' });
+    let spec;
+    try { spec = openPathSpec(path); } catch (e) { return reply.code(e.statusCode || 500).send({ error: e.message }); }
+    if (!spec) return reply.code(404).send({ error: 'there is no such folder or file on this computer', reason: 'no-path' });
+    if (launchDryRun()) return { ok: true, dry: true, ...spec };
+    const res = await runLaunch(spec);
+    if (res.err) {
+      logError('server', 'open-path', `opening a path failed: ${res.err.message}`, res.text);
+      return reply.code(500).send({ error: 'the path did not open' });
+    }
+    return { ok: true };
+  });
+
   app.post('/api/launch', async (req, reply) => {
     const b = req.body || {};
     if (b.mode === 'board') return launchBoard(b, reply);

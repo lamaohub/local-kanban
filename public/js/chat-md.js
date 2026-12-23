@@ -16,12 +16,19 @@ export function isCommand(code) {
   return Boolean(word) && CMD_WORDS.has(word) && c.length >= CMD_MIN;
 }
 
+const PC_PATH = /^(?:~|\/(?:Users|home|Volumes|Applications|private|tmp))\/[^\n*?<>|{}$…]*$/;
+/** The path a code span (its raw text) names on the computer, without the `:12` of a line, or null. */
+export function pathOf(code) {
+  const p = String(code).trim();
+  return p.length <= 1024 && PC_PATH.test(p) ? p.replace(/(?::\d+){1,2}$/, '') : null;
+}
+
 export function inlineMd(s, tools = null) {
   const held = [];
   let out = esc(String(s).replaceAll(HOLD, '')).replace(/`([^`\n]+)`([.,;:](?=\s|$))?/g, (all, c, mark) => {
     const raw = c.replace(/&(amp|lt|gt|quot|#39);/g, (e) => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" })[e]);
     if (tools && isCommand(raw)) held.push(`<span class="chat-code-box chat-cmd"><span class="chat-code">${c}</span>${tools('', false, raw)}</span>`);
-    else { held.push(`<code>${c}</code>`); return `${HOLD}${held.length - 1}${HOLD}${mark || ''}`; }
+    else { const p = pathOf(raw); held.push(p ? `<code class="chat-path" data-path="${esc(p)}" role="link" tabindex="0">${c}</code>` : `<code>${c}</code>`); return `${HOLD}${held.length - 1}${HOLD}${mark || ''}`; }
     return `${HOLD}${held.length - 1}${HOLD}`;
   });
   out = out

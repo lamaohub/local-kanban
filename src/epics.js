@@ -68,25 +68,21 @@ export function stageCounts(statuses) {
 /** A batch is through when every task of it is closed — the person accepted it (done) or dropped it (cancelled). */
 export const batchClosed = (statuses) => statuses.length > 0 && statuses.every((s) => CLOSED.has(s));
 
-/* The owner's word: the board leads the epic's status itself. Into Review when every task of its batches is closed, one
-   at least was done, and one at least was closed after it came into its batch (`closedSince`) — an epic gathered from tasks
-   closed long ago has had no work, and placing them is no reason to hand it in; the person accepts the epic there; back to To do only from a Review the board itself put it in, when
-   a task is opened again. A Review someone else gave it (Claude handed the epic in), a working status (a Claude works on
-   the epic itself — its plan, its sub-tasks) and a closed epic are the person's and Claude's, and stay. The epic never goes
-   into prep or doing by itself: those are a Claude's columns (a clock, a locked card, a queue held as «unfinished»). */
-/** The status the board moves an epic to, or null. `subs` — the statuses of its batches' tasks; `closedSince` — see
-    `closedSincePlaced`. Pure. */
-export function epicMove(status, subs, boardMoved, closedSince = false) {
+const HANDED = new Set(['review', ...CLOSED]);
+const EPIC_WAITS = new Set(['backlog', 'todo', 'prep']);
+/** The status the board moves an epic to, or null. `subs` — the statuses of its batches' tasks; `handedSince` — see
+    `handedSincePlaced`. Pure. */
+export function epicMove(status, subs, boardMoved, handedSince = false) {
   if (!subs.length) return null;
-  if (subs.every((s) => CLOSED.has(s)) && subs.includes('done')) return closedSince && (status === 'backlog' || status === 'todo') ? 'review' : null;
+  if (subs.every((s) => HANDED.has(s)) && subs.some((s) => s !== 'cancelled')) return handedSince && EPIC_WAITS.has(status) ? 'review' : null;
   if (status === 'review' && boardMoved) return 'todo';
   return null;
 }
 
-/** Whether a task of the epic's batches was closed after it came into its batch (`batch_placed`). */
-export const closedSincePlaced = (epicId) => Boolean(db.prepare(`SELECT 1 FROM batch_tasks bt JOIN epic_batches b ON b.id = bt.batch_id
+/** Whether a task of the epic's batches was handed in or closed after it came into its batch (`batch_placed`). */
+export const handedSincePlaced = (epicId) => Boolean(db.prepare(`SELECT 1 FROM batch_tasks bt JOIN epic_batches b ON b.id = bt.batch_id
     LEFT JOIN batch_placed p ON p.task_id = bt.task_id
-  WHERE b.epic_id = ? AND EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = bt.task_id AND e.status IN ('done', 'cancelled')
+  WHERE b.epic_id = ? AND EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = bt.task_id AND e.status IN ('review', 'done', 'cancelled')
     AND e.id > COALESCE(p.event_id, 0)) LIMIT 1`).get(epicId));
 
 export const isEpic = (taskId) => Boolean(db.prepare('SELECT 1 FROM epic_batches WHERE epic_id = ? LIMIT 1').get(taskId));

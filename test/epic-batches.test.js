@@ -50,8 +50,13 @@ test('the pure rules: stages, a batch through, the epic\'s own move', () => {
   assert.equal(epics.epicMove('todo', ['done', 'cancelled'], false, true), 'review');
   assert.equal(epics.epicMove('backlog', ['done'], false, true), 'review');
   assert.equal(epics.epicMove('todo', ['done'], false, false), null, 'nothing closed since it was placed: no work of the epic');
-  assert.equal(epics.epicMove('todo', ['cancelled'], false), null, 'nothing accepted — nothing to accept');
-  assert.equal(epics.epicMove('doing', ['done'], false), null, 'a Claude working on the epic itself keeps it');
+  assert.equal(epics.epicMove('todo', ['review', 'done', 'cancelled'], false, true), 'review');
+  assert.equal(epics.epicMove('prep', ['review', 'review'], false, true), 'review');
+  assert.equal(epics.epicMove('todo', ['review', 'ready'], false, true), null, 'a task not shipped yet is not handed in');
+  assert.equal(epics.epicMove('review', ['review', 'done'], true, true), null, 'accepting the tasks leaves the epic in Review');
+  assert.equal(epics.epicMove('review', ['doing', 'done'], true, true), 'todo', 'a task sent back takes back the board\'s Review');
+  assert.equal(epics.epicMove('todo', ['cancelled'], false, true), null, 'nothing done — nothing to accept');
+  assert.equal(epics.epicMove('doing', ['done'], false, true), null, 'a Claude working on the epic itself keeps it');
   assert.equal(epics.epicMove('review', ['done', 'todo'], true), 'todo', 'a task opened again takes back the board\'s own Review');
   assert.equal(epics.epicMove('review', ['done', 'todo'], false), null, 'a Review someone else gave stays');
   assert.equal(epics.epicMove('done', ['todo'], true), null);
@@ -119,10 +124,20 @@ test('the epic is no task for Claude: take skips it, kb take names it, the butto
   for (const k of [A, B, C, D]) await status(k, 'todo');
 });
 
-test('the board leads the epic: all accepted → Review; a task opened again → back to To do; a Review of Claude\'s stays', async () => {
+test('the board leads the epic: all handed in → Review; a task opened again → back to To do; a Review of Claude\'s stays', async () => {
   for (const k of [A, B, C]) { await status(k, 'doing'); await status(k, 'review'); await req('PATCH', `/api/tasks/${k}`, { status: 'done' }); }
   assert.equal((await card(E)).status, 'todo', 'batch 2 is still open');
-  await status(D, 'doing'); await status(D, 'review'); await status(D, 'cancelled');
+  await status(E, 'prep');
+  await status(D, 'doing');
+  assert.equal((await card(E)).status, 'prep');
+  await status(D, 'review');
+  assert.equal((await card(E)).status, 'review', 'CK-1144: the last task handed in, none waits for its acceptance');
+  // Claude hands the epic in as the skill says, after the board did: a note, no refusal
+  assert.equal((await kb(['review', E, 'Done. All of it.'])).code, 0);
+  assert.equal((await card(E)).status, 'review');
+  await status(D, 'doing');
+  assert.equal((await card(E)).status, 'todo', 'a task sent back takes the epic out of Review');
+  await status(D, 'review'); await status(D, 'cancelled');
   assert.equal((await card(E)).status, 'review', 'every task closed, three of them done');
   assert.equal((await view(E)).batches.every((b) => b.closed), true);
   await status(D, 'todo');

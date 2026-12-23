@@ -8,6 +8,17 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.52]
+
+### Added
+
+- **A folder Claude names in the chat opens with a click.** A path like `~/Downloads/shots/` in Claude's words is a link now: a folder opens in Finder, a file is shown in its folder and never started. It works in the chat, in a document opened from it and in an epic's plan.
+
+### Changed
+
+- **An epic goes to Review as soon as all its tasks are handed in.** It used to wait until every one of them was accepted, and stood in To do or Prep meanwhile as if work was left. A task sent back takes the epic out of Review again.
+- **The skill asks about shipping all at once**: with several tasks in Ready to ship, Claude names every one of them when it asks, so "ship it" no longer ships only the last one.
+
 ## [2.0.0-beta.51]
 
 ### Changed

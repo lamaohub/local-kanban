@@ -286,7 +286,7 @@ test('CK-824: the list of refusals keeps the last ones only, and a wrong host as
 });
 
 test('the computer itself stays the owner\'s: a guest reads, but does not change, its settings', async () => {
-  for (const [method, path] of [['PUT', '/api/claude/hooks'], ['DELETE', '/api/claude/hooks'], ['POST', '/api/update'], ['POST', '/api/fs/pick'],
+  for (const [method, path] of [['PUT', '/api/claude/hooks'], ['DELETE', '/api/claude/hooks'], ['POST', '/api/update'], ['POST', '/api/fs/pick'], ['POST', '/api/open-path'],
     ['PUT', '/api/skills/kanban'], ['POST', '/api/backups/restore'], ['POST', '/api/projects/server-git'], ['PUT', '/api/projects/demo/docs/CLAUDE.md'],
     ['POST', '/api/sync/config'], ['PUT', '/api/share'], ['POST', '/api/share/reset'], ['POST', '/api/tasks/DM-1/chat/run'],
     ['POST', '/api/backups'], ['GET', '/api/backups'], ['GET', '/api/backups/kanban-2026-01-01.db'], ['GET', '/api/backups/restore'],

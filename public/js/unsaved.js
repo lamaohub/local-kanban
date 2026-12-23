@@ -261,6 +261,8 @@ const KNOWN = [
   [/^no terminal to open on this computer/, 'there is no terminal to open on this computer — copy the command instead'],
   [/^the project has no folder on this computer — the command would run/, 'the project has no folder on this computer — set it in the project, or copy the command'],
   [/^the terminal did not open/, 'the terminal did not open — copy the command instead; the details are in Settings → Errors'],
+  [/^there is no such folder or file on this computer$/, 'there is no such folder or file on this computer — it may be on a server, or gone already'],
+  [/^the board cannot open a folder on this system$/, 'the board cannot open a folder on this system'],
   [/^the code of .* is in copies of their own, not in the epic's branch/, 'the code of tasks of this epic is in copies of their own, which the epic\'s branch does not see — accept them first'],
   [/^a guest starts Claude inside the board only$/, 'a guest starts Claude only inside the board'],
   [/^the project has no CLAUDE\.md of its own$/, 'the project has no CLAUDE.md of its own any more'],

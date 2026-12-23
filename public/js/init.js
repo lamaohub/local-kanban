@@ -15,6 +15,7 @@ import { loadUntilDone, searchInput } from './live-rules.js';
 import { startAway } from './away.js';
 import { renderLimits } from './limits.js';
 import { blockZoom } from './no-zoom.js';
+import { wirePaths } from './open-path.js';
 import { watchTyping } from './lost-field.js';
 import { initGlyphs } from './glyphs.js';
 import { openAttentionList } from './attention.js';
@@ -25,6 +26,7 @@ import { localStore, sessionStore } from './store.js';
 import { takePick } from './pick.js';
 
 /* ── init ── */
+wirePaths();
 $('new-task').onclick = () => openDrawerNew('backlog');
 $('drawer-close').onclick = closeDrawer;
 $('drawer-menu').onclick = openDrawerMenu;

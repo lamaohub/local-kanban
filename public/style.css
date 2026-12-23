@@ -1738,6 +1738,8 @@ html[data-design="v3"] .now-col.col-full { /* v3: .panel rounds and frames it ot
 .chat-claude del { color: var(--muted); }
 .chat-claude code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; background: var(--chip-bg); border-radius: 4px; padding: 0 4px; }
 .chat-claude a { color: var(--accent); }
+.chat-claude .chat-path { color: var(--accent); cursor: pointer; }
+.chat-claude .chat-path:hover { text-decoration: underline; text-underline-offset: 2px; }
 .chat-code {
   margin: 4px 0; padding: 8px 10px; white-space: pre; overflow-x: auto; border-radius: 8px; border: 1px solid var(--border-soft);
   background: var(--input-bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5;

@@ -84,7 +84,8 @@ say so, go on. A `noclaude` task is the human's: leave it unless they asked for 
    to `doing` BEFORE the commits. Use `git -C <path>`. Not under git — skip. Several tasks in one file — one commit
    naming both issues (`… (#A, #B)`) or one task at a time; already interleaved — see the reference below.
 4. "ships on the word" in `kb info` — after the commit `kb mv <key> ready` and stop until the human's word
-   (nothing to ship — `kb review` from `ready`). **After the word, or without the gate** — with a `deploy_skill`: `kb mv <key> deploy` → read the
+   (nothing to ship — `kb review` from `ready`). **When you ask whether to ship, name the keys of ALL your tasks in `ready`,
+   the older ones too; "ship it" then means every one you named.** **After the word, or without the gate** — with a `deploy_skill`: `kb mv <key> deploy` → read the
    skill at `deploy_skill_path` whole, before the first deployment command → step 5. Without one — step 5.
 5. Tick checklist items as you finish them (`kb check`); before review each is ticked or named in the note as
    not done. `kb review <key> "<two plain sentences: what the problem was, how you solved it>"` → the next task.
