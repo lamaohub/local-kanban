@@ -199,7 +199,7 @@ test('a column closed by its ✕ stays gone while /api/now still has the run, an
   const src = readFileSync(new URL('../public/js/now-terms.js', import.meta.url), 'utf8');
   assert.match(src, /now-col-close[\s\S]*now-col-open/, 'the ✕ is not left of "Open in the card"');
   assert.match(src, /api\('DELETE', `\/api\/tasks\/\$\{seg\(c\.key\)\}\/terminal`/, 'the ✕ does not close the terminal');
-  assert.match(src, /if \(!c\.ended && !await styledConfirm\(/, 'a live Claude is stopped without asking');
+  assert.match(src, /if \(!ended && !await styledConfirm\(/, 'a live Claude is stopped without asking');
   const now = readFileSync(new URL('../public/js/now.js', import.meta.url), 'utf8');
   assert.match(now, /const live = openRuns\(runsOf\(view, d\.runs\)\)/, 'the section draws the closed column again');
 });
@@ -233,6 +233,28 @@ test('the ✕ of a column asks before it stops a live Claude, and closes an ende
   assert.equal(asked.length, 2, 'a Claude that has ended is asked about');
   assert.equal(ended.removed, true);
   assert.deepEqual(calls.slice(1), [`DELETE /api/tasks/CK-1/terminal`, `DELETE /api/now/${ended.id}`, 'render'], 'the ✕ of a broken column is not kept by the server, or the section is not drawn anew');
+  const unseen = column(false);
+  unseen.run = { ended: { lost: true } };
+  calls.length = 0;
+  await box.closeColumn(unseen);
+  assert.equal(asked.length, 2, 'a run known to have ended is asked about');
+  assert.deepEqual(calls, ['DELETE /api/tasks/CK-1/terminal', `DELETE /api/now/${unseen.id}`, 'render'], 'the column comes back a minute later');
+  // brought back by «Continue», the list a moment behind: alive on its last look — asked about
+  const back = column(false);
+  Object.assign(back, { live: true, run: { ended: { lost: true } } });
+  answer = false;
+  await box.closeColumn(back);
+  assert.equal(asked.length, 3, 'a live Claude was stopped without a question: the list still said it had ended');
+  assert.equal(back.removed, undefined);
+  // and a refusal of the server to take it off: said, and the column stays
+  const kept = column(true);
+  const said = [];
+  box.refusalLine = (head) => head;
+  box.styledAlert = (s) => said.push(s);
+  box.api = async (method, path) => { if (path.startsWith('/api/now/')) throw Object.assign(new Error('x'), { status: 500 }); };
+  await box.closeColumn(kept);
+  assert.deepEqual(said, ['Could not take the terminal off'], 'the refusal was swallowed');
+  assert.equal(kept.removed, undefined, 'the column went though the board kept it');
   assert.match(strip('now-terms.js'), /c\.live = live;\s*c\.ended = !live;/, 'the column does not learn whether its Claude has ended from the look');
 });
 

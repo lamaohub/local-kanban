@@ -188,24 +188,22 @@ async function readJson(path) {
   try { const v = JSON.parse(await readFile(path, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
 }
 
-/** The settings files that may say where the memory is, the strongest first: managed (the file, then its drop-ins —
-    the later one wins), the project's local and shared ones, the person's. */
-async function memorySettings(top) {
+async function memorySettings(top, flag = null) {
   const managed = claudeManagedDir();
   let drops = [];
   try { drops = (await readdir(join(managed, 'managed-settings.d'))).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort(); } catch {}
   const policy = [await readJson(join(managed, 'managed-settings.json')), ...await Promise.all(drops.map((n) => readJson(join(managed, 'managed-settings.d', n))))]
     .filter(Boolean).reverse();
   const rest = await Promise.all([join(top, '.claude', 'settings.local.json'), join(top, '.claude', 'settings.json'), join(claudeDir(), 'settings.json')].map(readJson));
-  return [...policy, ...rest.filter(Boolean)];
+  return [...policy, ...(flag ? [flag] : []), ...rest.filter(Boolean)];
 }
 
 const TRUE_WORDS = new Set(['1', 'true', 'yes', 'on']);
 const FALSE_WORDS = new Set(['0', 'false', 'no', 'off']);
 
-/** Where a session started in `top` keeps its MEMORY.md, or null when the memory is off. */
-export async function memoryFile(top) {
-  const sets = await memorySettings(top);
+/** Where a session started in `top` (with the settings `flag`) keeps its MEMORY.md, or null when the memory is off. */
+export async function memoryFile(top, flag = null) {
+  const sets = await memorySettings(top, flag);
   const off = sets.map((s) => s.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).find((v) => v !== undefined);
   const word = off === undefined ? '' : String(off).trim().toLowerCase();
   if (TRUE_WORDS.has(word)) return null;
@@ -229,8 +227,8 @@ export function memoryDirOf(value) {
   return p.normalize('NFC');
 }
 
-async function memoryOf(top, files) {
-  const path = await memoryFile(top);
+async function memoryOf(top, files, flag) {
+  const path = await memoryFile(top, flag);
   if (!path) return;
   const got = await readMemory(path);
   if (!got || got.skipped) return;
@@ -253,8 +251,9 @@ export async function everywhere() {
   return { files, chars: sum(files, 'chars'), lines: sum(files, 'lines'), seen };
 }
 
-/** What a session started in `dir` loads, apart from the person's own files (their real paths in `skip`). */
-export async function projectHealth(dir, skip = new Set()) {
+/** What a session started in `dir` loads, apart from the person's own files (their real paths in `skip`); `flag` — the
+    settings its start gets by `--settings`. */
+export async function projectHealth(dir, skip = new Set(), flag = null) {
   const seen = new Set(skip);
   const files = [];
   const top = resolve(dir);
@@ -268,7 +267,7 @@ export async function projectHealth(dir, skip = new Set()) {
   }
   const scoped = { top, list: [] };
   await rulesIn(join(top, '.claude', 'rules'), seen, files, scoped);
-  await memoryOf(top, files);
+  await memoryOf(top, files, flag);
   const main = files.find((f) => f.kind === 'main') || null;
   return {
     main: main && { path: main.name, chars: main.chars, lines: main.lines },
@@ -303,11 +302,31 @@ function git(dir, args, { input = '', buffer = false } = {}) {
   });
 }
 
-/** The include lines of a REVIEW.md: a line of only `@name`, outside fenced blocks; the names a review takes in. Pure. */
+const OPENS = /<!--|<(?:pre|script|style|textarea)(?=[\s>]|$)/i;
+const CLOSES = { comment: /-->/, block: /<\/(?:pre|script|style|textarea)\s*>/i };
+function openAfter(line, open) {
+  let rest = open ? line : line.replace(/`[^`]*`/g, ' ');
+  let now = open;
+  for (;;) {
+    const m = rest.match(now ? CLOSES[now] : OPENS);
+    if (!m) return now;
+    rest = rest.slice(m.index + m[0].length);
+    now = now ? null : m[0] === '<!--' ? 'comment' : 'block';
+  }
+}
+
+/** The include lines of a REVIEW.md: a line of only `@name`, outside fenced blocks and open HTML ones; the names a review
+    takes in. Pure. */
 export function reviewIncludes(text) {
   const out = [];
   let fence = null;
+  let html = null;
   for (const raw of String(text).split('\n')) {
+    if (!fence) {
+      const was = html;
+      html = openAfter(raw, html);
+      if (was) continue; // the line itself is in the comment or the block
+    }
     const f = raw.match(/^\s*(`{3,}|~{3,})/);
     if (f) {
       if (!fence) fence = f[1][0];
@@ -477,7 +496,7 @@ async function oneProject(p, seen, repos) {
   let isDir = false;
   try { isDir = (await stat(p.path)).isDirectory(); } catch { /* no folder here */ }
   if (!isDir) return { ...base, folder: shown(p.path), missing: true };
-  const [health, review] = await Promise.all([projectHealth(p.path, seen), reviewOf(p.path, repos)]);
+  const [health, review] = await Promise.all([projectHealth(p.path, seen, p.flag), reviewOf(p.path, repos)]);
   return { ...base, folder: shown(p.path), ...health, review };
 }
 

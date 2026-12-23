@@ -217,6 +217,7 @@ const REFUSED = said('Not saved: the board did not accept it.', 'the board did n
 const DOOR_CLOSED = said('Not saved: this device no longer has the key of the board, it may have been changed. Copy what you typed, then reload the page and enter the key.',
   'this device no longer has the key of the board, it may have been changed — copy what you typed, then reload the page and enter the key');
 const KNOWN = [
+  [/^name: «.*» is a word of the kb commands/, 'this name is a word of the kb commands — pick another'],
   [/^the project has no folder on this computer — set it in the project$/, 'the project has no folder on this computer'],
   [/^the file is no longer there$/, 'the file is no longer on this computer'],
   [/^the file is too large to show$/, 'the file is too large to show here'],
@@ -334,6 +335,7 @@ export const IMAGES_ONLY = { status: 400, message: 'images only' };
 
 /** A refusal said after the action that failed: "Could not attach: the task already holds as many images as it can".
     `tr` — the board's translation (the module stays a leaf without imports); `head` is in I18N_RU like the reason. */
-export const refusalLine = (head, e, tr) => `${tr(head)}: ${tr(refusalText(e).reason)}`;
+const refusedKeys = (e) => (e?.body?.reason === 'own-copies' && Array.isArray(e.body.keys) && e.body.keys.length ? `: ${e.body.keys.join(', ')}` : '');
+export const refusalLine = (head, e, tr) => `${tr(head)}: ${tr(refusalText(e).reason)}${refusedKeys(e)}`;
 
 export const errorLine = (head, e, tr) => (e?.status || e?.offline ? refusalLine(head, e, tr) : String(e?.message || tr(head)));

@@ -171,3 +171,22 @@ test('Esc in a window closes a dropdown open in it first, not the window', () =>
   const onKey = sidebar.slice(sidebar.indexOf('const onKey = (e) => {'), sidebar.indexOf("document.addEventListener('keydown', onKey, true)"));
   assert.match(onKey, /overlay\.querySelector\('\.kbsel\.open'\)\) \{ closeOpenSelect\(\); return; \}\s*\n\s*requestClose\(\);/);
 });
+
+const sshHome = (files) => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-ssh-x-'));
+  for (const [name, text] of Object.entries(files)) { mkdirSync(join(dir, '.ssh', name, '..'), { recursive: true }); writeFileSync(join(dir, '.ssh', name), text); }
+  return dir;
+};
+test('Include in a circle and too deep ends; a leading dash alone is refused; an alias of this Mac is no server', () => {
+  const deep = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`d${i}`, `Host deep-${i}\nInclude d${i + 1}\n`]));
+  const dir = sshHome({ config: 'Host a\nInclude b\nInclude d0\nHost me\n  HostName localhost\nHost me2\n  HostName 127.0.0.1\nHost -dash\n', b: 'Host b\nInclude config\nInclude b\n', ...deep });
+  try {
+    const names = sshHosts({ home: dir, projects: [{ name: 'x', server: '-lroot' }] }).map((h) => h.host);
+    assert.deepEqual(names, ['a', 'b', 'deep-0', 'deep-1', 'deep-2', 'deep-3'], 'the depth of Include, a circle, a name with a dash in front or an alias of this very Mac');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('known_hosts past the size read at once gives its last hosts, not none', () => {
+  const line = (h) => `${h} ssh-ed25519 ${'A'.repeat(200)}\n`;
+  const dir = sshHome({ known_hosts: line('old.example') + line('|1|abc=|def=').repeat(6000) + line('new.example') });
+  try { assert.deepEqual(sshHosts({ home: dir, projects: [] }).map((h) => h.host), ['new.example']); } finally { rmSync(dir, { recursive: true, force: true }); }
+});

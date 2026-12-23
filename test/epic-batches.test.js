@@ -518,7 +518,8 @@ test('straight through is refused while open tasks of the epic have code in copi
   let r = await req('PATCH', `/api/tasks/${R}/epic`, { through: true });
   assert.deepEqual([r.statusCode, r.json().reason, r.json().keys], [409, 'own-copies', [k[0]]]);
   assert.equal((await view(R)).through, false);
-  const { refusalText } = await import('../public/js/unsaved.js');
+  const { refusalText, refusalLine } = await import('../public/js/unsaved.js');
+  assert.match(refusalLine('Not saved', { status: 409, message: r.json().error, body: r.json() }, (s) => s), new RegExp(`accept them first: ${k[0]}$`));
   assert.notEqual(refusalText({ status: 409, message: r.json().error }).reason, refusalText({ status: 409, message: '?' }).reason, 'the page has no words for the refusal');
   // other settings are not refused; an accepted task is shipped
   assert.equal((await req('PATCH', `/api/tasks/${R}/epic`, { auto_next: true })).statusCode, 200, 'other settings were refused');
@@ -550,4 +551,53 @@ test('the words of a batch on the page: progress, the epic\'s badge, the run —
   const { readFileSync } = await import('node:fs');
   const core = readFileSync(new URL('../public/js/core.js', import.meta.url), 'utf8');
   for (const s of new Set(said)) assert.ok(core.includes(`'${s}':`) || core.includes(`${s}:`), `no Russian for «${s}»`);
+});
+
+// handed in by itself then stops the epic as «by hand»), and accepted tasks named among what waits for the person
+test('straight through passes over a batch handed in by itself, from a batch handed in and from an accepted one; a batch by hand names only its open tasks', async () => {
+  const fake = (calls) => ({ inject: async ({ payload }) => { calls.push(payload); for (const key of payload.keys) await status(key, 'prep'); return { statusCode: 200, json: () => ({ ok: true }) }; } });
+  const words = { run: 'r', doTask: 'd', epic: 'e', through: 't' };
+  kvSet('automations.on', '1');
+  for (const last of ['review', 'done']) {
+    const T = await add(`Epic passed over, ${last}`);
+    const k = [];
+    for (const [title, batch] of [['a', 'One'], ['b', 'Two'], ['c', 'Three'], ['m', 'Four'], ['n', 'Four']]) k.push((await kb(['add', 'demo', title, '-s', 'todo', '--epic', T, '--batch', batch])).stdout.split(' ')[0]);
+    for (const m of [k[3], k[4]]) await req('PATCH', `/api/tasks/${m}`, { labels: ['noclaude'] });
+    await req('PATCH', `/api/tasks/${T}/epic`, { through: true });
+    const epic = { id: (await card(T)).id, key: T };
+    const [one, two, three, four] = (await view(T)).batches.map((b) => b.id);
+    const calls = [];
+    // batch Two is done past the board: it was handed in without a run of its own
+    await status(k[1], 'doing'); await status(k[1], 'review');
+    assert.equal((await run.runBatch(fake(calls), epic, one, { words })).code, 200);
+    await status(k[0], 'doing'); await status(k[0], 'review');
+    if (last === 'done') await status(k[0], 'done');
+    await run.tickEpics(fake(calls));
+    assert.deepEqual(calls.at(-1).keys, [k[2]], `the first batch in ${last}: the one handed in by itself stopped the epic`);
+    assert.equal(epics.epicSettings(epic.id).run[two], undefined);
+    assert.equal(epics.epicSettings(epic.id).run[three].state, 'running');
+    // the batch by hand, one task of it accepted already
+    await status(k[3], 'doing'); await status(k[3], 'review'); await status(k[3], 'done');
+    await status(k[2], 'doing'); await status(k[2], 'review');
+    await run.tickEpics(fake(calls));
+    assert.deepEqual([epics.epicSettings(epic.id).run[four].by_hand, epics.epicSettings(epic.id).run[four].keys], [true, [k[4]]], 'an accepted task is named as waiting for the person');
+  }
+});
+
+test('«straight through» refused leaves its box as it was; taken, as the person set it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = readFileSync(new URL('../public/js/epic.js', import.meta.url), 'utf8');
+  const wire = /\nfunction wireEpic\(row, key\) \{[\s\S]*?\n\}\n/.exec(src)?.[0];
+  assert.ok(wire, 'wireEpic() of epic.js is not where it was');
+  for (const [answer, left] of [[null, false], [{ through: true }, true]]) {
+    const box = { dataset: { act: 'through' }, checked: false };
+    const sent = [];
+    const ctx = { shown: { epic: { batches: [] } }, act: async (...a) => { sent.push(a); return answer; }, wireDrag() {} };
+    vm.runInNewContext(`${wire}\nwireEpic(row, 'E-1');`, { ...ctx, row: { querySelectorAll: (q) => (q === '[data-act]' ? [box] : []), querySelector: () => null } });
+    box.checked = true; // the person's click
+    await box.onchange();
+    assert.equal(sent[0][3].through, true);
+    assert.equal(box.checked, left, answer ? 'the box fell back though the board took it' : 'the box says «straight through», the epic is not');
+  }
 });

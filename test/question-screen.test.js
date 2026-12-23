@@ -289,3 +289,14 @@ test('a question of 2.1.341 taller than the window is read whole from the histor
   assert.deepEqual(q.tabs.map((t) => t.label), ['CK-1166', 'CK-801', 'Submit'], 'the whole question was not taken: its tab row read as other words');
   assert.match(q.text, /^CK-730/);
 });
+
+test('an answered tab open again keeps its mark of the open one: reversed with a space on each side and ✔ (CK-1132)', () => {
+  const q = screenQuestion(NEW_TABS('  \x1b[1mAsk\x1b[0m  CK-1166 ✔  \x1b[1;7m CK-801 ✔ \x1b[0m  CK-828   Submit'));
+  assert.deepEqual(q.tabs.filter((t) => t.current), [{ label: 'CK-801', done: true, current: true }]);
+});
+test('the open tab is told from the others by its look (CK-1132)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8');
+  assert.match(read('style.css'), /\.ask-tab\.now \{[^}]*font-weight: 600/);
+  assert.match(read('js/chat.js'), /ask-tab\$\{[^`]*current \? ' now'/, 'the class of the open tab is not put on it');
+});

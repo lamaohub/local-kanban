@@ -82,6 +82,7 @@ test('the rule reads the question of 2.1.341 and of the older dialog, and nothin
   assert.deepEqual(phantom.trustAsk(screen(OLD_ASK, ['1. Yes, proceed', '2. No, exit'], 1, 'Enter to confirm · Esc to cancel')), { moves: -1 });
   // the words quoted by Claude in its answer, with no question under them, are no question
   assert.equal(phantom.trustAsk('Claude Code asks «Quick safety check» with:\n ❯ No, exit\n   Yes, I trust this folder\n\n╭──╮\n│ > │\n╰──╯'), null);
+  assert.equal(phantom.trustAsk(['Quick safety check: is this a folder you trust?', '   No, exit', ' ❯ Yes, I trust this folder', '', 'Which colour?', ' ❯ 1. Red', '   2. Blue', '', 'Enter to select · Esc to cancel'].join('\n')), null);
   assert.equal(phantom.trustAsk(''), null);
   // its lower-case footer is a question for «waits for you» as well
   assert.equal(phantom.questionOpen(screen(NEW_ASK, opts, 0, 'enter to confirm · esc to cancel')), true);

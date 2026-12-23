@@ -102,6 +102,16 @@ test('a checklist says how far a task is better than its stage, and its ticks ri
     'the event does not carry the list the open card draws');
 });
 
+test('a checklist written in the description counts once a box of it is ticked (CK-1140)', async () => {
+  const pct = async () => { const t = runOf(await now.nowRuns(aliveOnly(101)), S1).tasks.find((x) => x.key === 'NW-3'); return [t.percent, t.checklist_n, t.checked_n]; };
+  const desc = (description) => app.inject({ method: 'PATCH', url: '/api/tasks/NW-3', payload: { description } });
+  await desc('- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d');
+  assert.deepEqual(await pct(), [25, 0, 0], 'boxes nobody ticks held the task at 0% instead of its stage');
+  await desc('- [x] a\n- [x] b\n- [X] c\n- [ ] d');
+  assert.deepEqual(await pct(), [75, 4, 3]);
+  await desc('');
+});
+
 test('an accepted task stays in its run as handed in; a cancelled one leaves it', async () => {
   await app.inject({ method: 'PATCH', url: '/api/tasks/NW-1', payload: { status: 'done' } }); // the person accepts
   await move('NW-4', 'cancelled', S1);

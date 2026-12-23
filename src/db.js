@@ -348,7 +348,8 @@ export function logError(source, scope, message, detail, opId = null) {
     const now = Date.now();
     const seen = lastLogged.get(key);
     if (seen && now - seen.at < DEDUP_MS) {
-      if (db.prepare('UPDATE app_errors SET repeats = repeats + 1 WHERE id = ?').run(seen.id).changes) return;
+      // ago, or on another operation's, a new failure was seen nowhere
+      if (db.prepare('UPDATE app_errors SET repeats = repeats + 1 WHERE id = ? AND resolved_at IS NULL AND op_id IS ?').run(seen.id, opId ?? null).changes) return;
     }
     for (const [k, v] of lastLogged) { if (now - v.at >= DEDUP_MS) lastLogged.delete(k); }
     const info = db.prepare('INSERT INTO app_errors(source, scope, message, detail, op_id) VALUES(?, ?, ?, ?, ?)')

@@ -9,6 +9,7 @@ import { checksLine, memoryText, moneyText, tokensText } from '../public/js/usag
 import { HOOK_BOARD_BACK_MS, HOOK_WAIT_MS } from '../src/claude-hooks.js';
 import { claudeDir } from '../src/config.js';
 import { foreignFolder, folderWarning, startFolder } from '../src/session-folder.js';
+import { textBoxes, tickBox } from '../src/text-checklist.js';
 
 // `//api/...`, and the board answered "Forbidden" or "Not Found" with code 2.
 const BASE = (process.env.KB_URL || 'http://127.0.0.1:3100').replace(/\/+$/, '');
@@ -529,10 +530,32 @@ async function tick(done) {
   if (!id || !Number.isInteger(no) || no < 1) die(`kb ${done ? 'check' : 'uncheck'} <key> <n>  (n = the item number, from 1, in the order kb show prints them)`);
   const t = await api('GET', `/api/tasks/${key(id)}`, null, TASK);
   const items = t.checklist || [];
+  if (!items.length && textBoxes(t.description).length) { await tickText(t, no, done); return; }
   if (no > items.length) die(`kb: ${t.key} has ${items.length ? `only ${items.length} checklist item${items.length === 1 ? '' : 's'}` : 'no checklist'}`);
   const item = await api('PATCH', `/api/tasks/${t.id}/checklist/${items[no - 1].id}`, { done }, ITEM);
   const open = items.filter((c, i) => (i === no - 1 ? !item.done : !c.done)).length;
   console.log(`${t.key} - [${item.done ? 'x' : ' '}] ${item.text} (${open} open)`);
+}
+
+async function tickText(t, no, done) {
+  const boxes = textBoxes(t.description);
+  if (no > boxes.length) die(`kb: ${t.key} has only ${boxes.length} checklist item${boxes.length === 1 ? '' : 's'}`);
+  const { text } = boxes[no - 1];
+  const nth = boxes.slice(0, no).filter((b) => b.text === text).length; // two items of the same words are told apart
+  let now = t;
+  for (let tries = 0; tries < 3; tries++) {
+    const list = textBoxes(now.description);
+    const at = list.map((b, i) => (b.text === text ? i + 1 : 0)).filter(Boolean)[nth - 1];
+    if (!at) die(`kb: the description of ${t.key} was changed meanwhile and this item is gone — kb show ${t.key}`);
+    const description = tickBox(now.description, at, done);
+    if (description !== now.description) {
+      const r = await api('PATCH', `/api/tasks/${t.id}`, { description, description_base: now.description }, TASK);
+      if (r.description_conflict) { now = await api('GET', `/api/tasks/${t.id}`, null, TASK); continue; }
+    }
+    console.log(`${t.key} - [${done ? 'x' : ' '}] ${text} (${textBoxes(description).filter((b) => !b.done).length} open)`);
+    return;
+  }
+  die(`kb: the description of ${t.key} keeps changing — try again`);
 }
 
 const commands = {
@@ -948,12 +971,19 @@ const commands = {
     // add | edit: only the servers, the plugins, publishing and the name
     const [name, ...flags] = rest;
     if (!name || name.startsWith('--')) die(usage);
+    // without the server it is for. One the profile holds already may stay
+    const had = sub === 'edit' ? d.profiles.find((x) => x.name.toLowerCase() === name.trim().toLowerCase())?.mcp || [] : [];
+    const serversOk = (l) => {
+      const odd = Array.isArray(d.servers) ? l.filter((n) => !d.servers.includes(n) && !had.includes(n)) : [];
+      if (odd.length) die(`kb: no MCP server «${odd.join('», «')}» on this computer — kb profiles lists them`);
+      return l;
+    };
     const body = {};
     for (let i = 0; i < flags.length; i += 2) {
       const [f, v] = [flags[i], flags[i + 1]];
       if (v === undefined) die(`kb: ${f} needs a value\n${usage}`);
       const list = (x) => x.split(',').map((s) => s.trim()).filter(Boolean);
-      if (f === '--mcp') body.mcp = v === 'all' ? null : list(v);
+      if (f === '--mcp') body.mcp = v === 'all' ? null : serversOk(list(v));
       else if (f === '--plugins-off') body.plugins_off = v === 'none' ? [] : list(v);
       else if (f === '--artifacts') { if (v !== 'on' && v !== 'off') die('kb: --artifacts on|off'); body.artifacts = v === 'on'; }
       else if (f === '--name' && sub === 'edit') { nameOk(v); body.name = v; }
@@ -967,6 +997,8 @@ const commands = {
     } else {
       const was = find(name);
       if (!Object.keys(body).length) die(`kb: nothing to change\n${usage}`);
+      const twin = body.name && d.profiles.find((x) => x.id !== was.id && x.name.toLowerCase() === body.name.trim().toLowerCase());
+      if (twin) die(`kb: a profile «${twin.name}» is there already — two of one name could not be told apart`);
       p = await api('PATCH', `/api/profiles/${was.id}`, body, PROFILE);
     }
     console.log(profileLine(p));

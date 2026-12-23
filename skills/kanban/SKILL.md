@@ -43,7 +43,7 @@ kb mv <key> todo|prep|doing|ready|deploy|review · kb done · kb cancel · kb pr
 kb lbl <key> +bug -ui   # palette labels only (else exit 2): bug docs duplicate enhancement ui feature security
                         # noclaude (the human's own work) ask (questions first) check (not yours to put) …
 kb desc <key> "…" · kb note <key> "…" · kb block <key> "why" · kb unblock <key>
-kb check <key> <n> · kb uncheck <key> <n>   # checklist item n, from 1
+kb check <key> <n> · kb uncheck <key> <n>   # checklist item n, from 1 (a «- [ ]» of the description too)
 kb link <key> <key> [child|parent] · kb unlink
 kb plan <key> [<file>|-] · kb add … --epic <key> --batch <n|"title"> · kb batch <key> <n|"title"|->
 kb info <proj>          # path, deploy_skill, server, domain, the owner's description and "docs:" — read them

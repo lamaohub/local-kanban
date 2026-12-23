@@ -63,7 +63,9 @@ const PASTE_MARK = /\[Pastedtext#\d+/;
 export function inField(boxText, text, images = []) {
   const box = flat(boxText);
   if (images.length) {
-    const pictures = (box.match(IMAGE_MARK) || []).length;
+    // paste, the words are not on the screen to be counted)
+    const typed = PASTE_MARK.test(box) ? 0 : (flat(text).match(IMAGE_MARK) || []).length;
+    const pictures = (box.match(IMAGE_MARK) || []).length - typed;
     const paths = images.filter((p) => box.includes(flat(p))).length;
     if (pictures + paths < images.length) return false;
   }

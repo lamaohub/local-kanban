@@ -50,7 +50,7 @@ function tabsOf(text, raw) {
     tabs = cells.map((c) => { const m = c.match(/^(.*?)\s*([✔✓☒☑])?$/); return { label: m[1], done: Boolean(m[2]) }; });
   } else if (BOXED_TABS.test(t)) tabs = []; // a box with no tab to read: still not words of the question
   else return null;
-  const now = String(raw ?? '').match(REVERSED)?.[2].replace(/^[☐☒☑✔✓]\s*|\s*[✔✓☒☑]$/g, '').trim();
+  const now = String(raw ?? '').match(REVERSED)?.[2].trim().replace(/^[☐☒☑✔✓]\s*|\s*[✔✓☒☑]$/g, '');
   const open = now ? tabs.find((x) => x.label === now) : null;
   if (open) open.current = true;
   return tabs;

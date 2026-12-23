@@ -27,6 +27,8 @@ export const pluginsOffOf = (p) => (p ? listOf(p.plugins_off) || [] : []);
 export const shown = (p) => p && ({ id: p.id, name: p.name, model: p.model || '', effort: p.effort || '', env: Object.keys(parse(p.env)), third_party: thirdParty(p), mcp: mcpOf(p), plugins_off: pluginsOffOf(p), artifacts: artifactsOf(p) });
 export const ARTIFACT_VAR = 'CLAUDE_CODE_DISABLE_ARTIFACT';
 export const artifactsOf = (p) => !(p && Object.hasOwn(parse(p.env), ARTIFACT_VAR));
+/** One variable of a profile's environment by its name — undefined when it sets none. For the server only. */
+export const profileVar = (p, name) => (p ? parse(p.env)[name] : undefined);
 export const thirdParty = (p) => Boolean(p && Object.hasOwn(parse(p.env), 'ANTHROPIC_BASE_URL'));
 const OWN_MODELS = /^(ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|ANTHROPIC_DEFAULT_MODEL|CLAUDE_CODE_USE_\w+)$/;
 export const modelFor = (profile, picked) => profile?.model || (profile && Object.keys(parse(profile.env)).some((k) => OWN_MODELS.test(k)) ? null : picked) || null;
@@ -39,6 +41,7 @@ export function profileInput(body, was = null) {
   const b = body || {};
   const name = typeof b.name === 'string' ? b.name.trim() : was?.name;
   if (!name || !NAME_RE.test(name)) return { error: 'name: 1–40 characters on one line', field: 'name' };
+  if (/^(none|all)$/i.test(name) && name !== was?.name) return { error: `name: «${name}» is a word of the kb commands — pick another`, field: 'name' };
   // the type first: String() of an object with a toString that is no function throws — a 500 instead of a 400
   if (b.model !== undefined && b.model !== null && typeof b.model !== 'string') return { error: 'model: a model id', field: 'model' };
   if (b.effort !== undefined && b.effort !== null && typeof b.effort !== 'string') return { error: `effort: one of ${EFFORT_LEVELS.join(', ')}`, field: 'effort' };
@@ -144,11 +147,13 @@ export function serversAt(folders = []) {
   for (const f of dirs) all = { ...all, ...servers(conf.projects?.[f]?.mcpServers) };
   return all;
 }
-/** For the page: the names of the person's servers (the user's and every folder's local ones) and their plugins. */
+/** For the page and kb: the names of the person's servers (the user's, every folder's local ones and the `.mcp.json` of
+    the board's projects) and their plugins. */
 export function knownServers() {
   const conf = readJson(claudeConfigFile());
   const names = new Set(Object.keys(servers(conf.mcpServers)));
   for (const p of Object.values(servers(conf.projects))) for (const n of Object.keys(servers(p?.mcpServers))) names.add(n);
+  for (const { path } of db.prepare('SELECT path FROM projects WHERE archived = 0 AND path IS NOT NULL').all()) for (const n of Object.keys(servers(readJson(join(path, '.mcp.json')).mcpServers))) names.add(n);
   const plugins = Object.keys(servers(readJson(join(claudeDir(), 'settings.json')).enabledPlugins));
   return { servers: [...names].sort(), plugins: plugins.sort() };
 }

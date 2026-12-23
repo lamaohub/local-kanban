@@ -98,9 +98,6 @@ export function runningBatch(epicId, exceptId, through = false) {
   return null;
 }
 
-/** The open tasks of the epic whose work sits in a copy of their own (not the epic's branch claude/<epic key>): switched to
-    straight through, the epic's next batches work in its own branch made from main and do not see that code — the switch
-    is refused until they are accepted (or their copies gone). Done and cancelled tasks are left out: accepted, shipped. */
 export function ownCopies(epicId, epicKey) {
   return batchesOf(epicId).flatMap((b) => b.tasks).filter((t) => !CLOSED.has(t.status))
     .filter((t) => { const w = worktreeOf(t.id); return w && w.branch !== `claude/${epicKey}`; }).map((t) => t.key);

@@ -5,6 +5,7 @@ import { sessionEvents, sessionWindows } from './work-feed.js';
 import { WAIT_MAX_H, freshLaunchSessions, isBoardSession, waitingLaunches } from './claude-sessions.js';
 import { noclaudeFilter } from './task-shape.js';
 import { waitsOwnWork } from './own-wait.js';
+import { textBoxes } from './text-checklist.js';
 
 /** How far along a task is by its stage alone — used when it has no checklist to say it better. */
 export const STAGE_PERCENT = { todo: 0, prep: 25, doing: 50, ready: 65, deploy: 75, review: 100, done: 100 };
@@ -35,7 +36,8 @@ const ROWS = `
     UNION SELECT task_id FROM task_sessions WHERE session_id IN (SELECT session_id FROM sess)
   )
   SELECT t.id, (p.prefix || '-' || t.task_no) AS key, p.slug AS project, p.name AS project_name,
-    t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview, t.status, t.blocked, t.updated_at,
+    t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview,
+    CASE WHEN t.description LIKE '%[x]%' THEN t.description END AS boxed, t.status, t.blocked, t.updated_at,
     (julianday('now') - julianday(t.updated_at)) * 24 AS idle_h,
     CASE WHEN ${noclaudeFilter('t.')} THEN l.session_id END AS session_id,
     CASE WHEN ${noclaudeFilter('t.')} THEN l.first_seen END AS first_seen,
@@ -48,10 +50,17 @@ const ROWS = `
        AND l.session_id IN (SELECT session_id FROM sess))
   ORDER BY t.id`;
 
+function checksOf(r) {
+  if (r.checklist_n || !r.boxed) return { checklist_n: r.checklist_n, checked_n: r.checked_n };
+  const boxes = textBoxes(r.boxed);
+  const checked = boxes.filter((b) => b.done).length;
+  return checked ? { checklist_n: boxes.length, checked_n: checked } : { checklist_n: 0, checked_n: 0 };
+}
+
 const taskShape = (r, focus) => ({
   id: r.id, key: r.key, project: r.project, project_name: r.project_name, title: r.title, preview: r.preview,
   status: r.status, blocked: r.blocked ? 1 : 0, updated_at: r.updated_at,
-  checklist_n: r.checklist_n, checked_n: r.checked_n, percent: taskPercent(r), focus,
+  ...checksOf(r), percent: taskPercent({ ...r, ...checksOf(r) }), focus,
   // hours without a move, only for a task still in work and only past the "stuck" mark
   stale_h: WORKING.has(r.status) && r.idle_h >= STALE_H ? Math.floor(r.idle_h) : 0,
 });
@@ -210,7 +219,8 @@ const DONE_ROWS = `
                    (SELECT MAX(x.created_at) FROM task_events x WHERE x.task_id = r.task_id AND x.status = 'done')) >= @since
   ), rows AS (
     SELECT t.id, (p.prefix || '-' || t.task_no) AS key, p.slug AS project, p.name AS project_name,
-      t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview, t.status, t.updated_at,
+      t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview,
+    CASE WHEN t.description LIKE '%[x]%' THEN t.description END AS boxed, t.status, t.updated_at,
       l.session_id, l.first_seen,
       (SELECT MAX(x.created_at) FROM task_events x WHERE x.task_id = t.id AND x.status = 'review') AS review_at,
       (SELECT MAX(x.created_at) FROM task_events x WHERE x.task_id = t.id AND x.status = 'done') AS done_at
@@ -231,7 +241,8 @@ const LOOSE_ROWS = `
     SELECT DISTINCT task_id FROM task_events WHERE created_at >= @since AND status IN ('review','done')
   ), rows AS (
     SELECT t.id, (p.prefix || '-' || t.task_no) AS key, p.slug AS project, p.name AS project_name,
-      t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview, t.status, t.updated_at,
+      t.title, substr(COALESCE(t.description, ''), 1, 180) AS preview,
+    CASE WHEN t.description LIKE '%[x]%' THEN t.description END AS boxed, t.status, t.updated_at,
       (SELECT MAX(x.created_at) FROM task_events x WHERE x.task_id = t.id AND x.status = 'review') AS review_at,
       (SELECT MAX(x.created_at) FROM task_events x WHERE x.task_id = t.id AND x.status = 'done') AS done_at
     FROM recent r CROSS JOIN tasks t ON t.id = r.task_id JOIN projects p ON p.id = t.project_id AND p.archived = 0

@@ -8,6 +8,21 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.53]
+
+### Added
+
+- **Quote Claude from the chat.** Select words in the chat and a small *Quote* button appears at them; a click puts them into the message as a quote, with the cursor under it for your answer. The selection now also survives the chat updating while Claude works.
+
+### Fixed
+
+- **`kb check` ticks a checklist written in the description.** A task made with `kb add -d "- [ ] …"` showed its items and answered *no checklist* when Claude ticked one. The box is ticked in the text now, and *Claude now* counts it in the task's percent.
+- **✕ on a broken terminal works at once.** Pressed before the board had looked at the terminal, it asked whether to stop a Claude long gone, and the column came back a minute later.
+- **The refusal to run an epic straight through names the tasks to accept first.**
+- **Health** no longer counts an `@file` line of REVIEW.md under an unclosed HTML comment or `<pre>` block as included, and knows when a launch profile turns the auto memory off.
+- **Profiles**: a choice the board refused goes back to what is saved, the editor follows a change made elsewhere, and `kb profile` refuses a second profile of the same name and an MCP server this computer does not have.
+- **Settings → Errors**: a failure right after the same one was resolved is a new record, not a repeat of the resolved one.
+
 ## [2.0.0-beta.52]
 
 ### Added

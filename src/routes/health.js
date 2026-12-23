@@ -8,13 +8,18 @@ import { auditTask, openAudits } from '../health-audit.js';
 import { permissionsView } from '../permission-check.js';
 import { slowWatch } from '../slow-watch.js';
 import { startView } from '../start-set.js';
+import { profileFor, profileVar } from '../profiles.js';
 
 let flight = null; // a second request while the folders are walked waits for the same walk
 let step = { done: 0, total: 0 };
 export default async function healthRoutes(app) {
   app.get('/api/health', () => {
     if (!flight) {
-      const projects = db.prepare('SELECT slug, name, path, category FROM projects WHERE archived = 0 ORDER BY position, name COLLATE NOCASE').all();
+      const projects = db.prepare('SELECT slug, name, path, category, profile_id FROM projects WHERE archived = 0 ORDER BY position, name COLLATE NOCASE').all();
+      for (const p of projects) {
+        const off = profileVar(profileFor([], p), 'CLAUDE_CODE_DISABLE_AUTO_MEMORY');
+        if (off !== undefined) p.flag = { env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: off } };
+      }
       step = { done: 0, total: projects.length };
       flight = healthView(projects, (done, total) => { step = { done, total }; }).finally(() => { flight = null; });
     }

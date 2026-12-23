@@ -11,6 +11,9 @@ import { localStore } from './store.js';
 const PICK_KEY = 'kb.ui.tuneProject';
 let topSig = '';
 let editorSig = '';
+let editorOld = false;
+let savedAt = 0; // when the board's profile was last saved here: the event of that very save draws the top anew
+const SAVED_MS = 3000;
 let tuning = false;
 
 /** What a profile leaves a Claude, in words: «MCP: playwright · plugins off: figma@… · pages: off». */
@@ -81,6 +84,7 @@ export async function renderProfilesView(opening = false) {
     box.innerHTML = `<div class="now-wrap pv-wrap"><div class="pv-top"></div>`
       + `<div class="pv-sec pv-editor"><div class="pv-h">${esc(tr('Profiles'))}</div><div id="pf-box" class="pf-box"></div></div></div>`;
     editorSig = '';
+    editorOld = true;
   }
   if (opening) topSig = '';
   const sig = JSON.stringify([list, boardId, rows.map((r) => [r.slug, r.name, r.own, r.path]), task]);
@@ -88,13 +92,19 @@ export async function renderProfilesView(opening = false) {
   const pf = box.querySelector('#pf-box');
   const eSig = JSON.stringify(list);
   const typing = pf.contains(document.activeElement);
-  if (eSig !== editorSig && (!editorSig || (!profilesDirty() && !typing))) {
-    editorSig = eSig;
+  // from elsewhere gave the very list the editor was drawn from, and it went on showing what the board no longer had
+  if (eSig !== editorSig) { editorOld = true; editorSig = eSig; }
+  if (editorOld && (!pf.firstElementChild || (!profilesDirty() && !typing))) {
+    editorOld = false;
     renderProfiles(pf, { noDefault: true });
   }
 }
 
+let shownTop = null;
+const backToBoard = () => { savedAt = 0; if (shownTop) paintTop(...shownTop); };
+
 function paintTop(top, list, boardId, rows, task) {
+  shownTop = [top, list, boardId, rows, task];
   const board = list.find((p) => p.id === boardId) || null;
   const noFolder = !rows.some((r) => r.path);
   top.innerHTML = `<div class="pv-hint muted">${esc(tr('A profile decides which MCP servers, plugins and page publishing a Claude the board starts gets. Their descriptions travel in every request of a session — what a project does not use costs money and room in the context. Sessions you open outside the board are not touched.'))}</div>`
@@ -110,9 +120,14 @@ function paintTop(top, list, boardId, rows, task) {
     + (list.length ? '' : `<div class="muted">${esc(tr('No profiles yet — every project starts with everything. «Set up with Claude» makes them, or add one below.'))}</div>`)
     + `<div class="pv-projs">${rows.map(projectRow).join('')}</div></div>`;
   // the board's profile
-  const said = top.querySelector('.pv-said');
+  const said = () => $('profiles').querySelector('.pv-said') || {}; // the one on the page now: the save's own event draws the top anew
+  if (Date.now() - savedAt < SAVED_MS) said().textContent = tr('Saved ✓');
   buildProfileSelect(top.querySelector('.pv-default'), boardId, tr('None — everything'), async (id) => {
-    try { await api('PUT', '/api/profiles/default', { profile: id }, { quiet: true }); said.textContent = tr('Saved ✓'); } catch (e) { said.textContent = refusalLine(tr('Not saved'), e, tr); }
+    try {
+      await api('PUT', '/api/profiles/default', { profile: id }, { quiet: true });
+      savedAt = Date.now();
+      said().textContent = tr('Saved ✓');
+    } catch (e) { backToBoard(); said().textContent = refusalLine(tr('Not saved'), e, tr); }
   });
   // «Set up with Claude»
   const pick = top.querySelector('.pv-tune-proj');
@@ -127,7 +142,7 @@ function paintTop(top, list, boardId, rows, task) {
   for (const el of top.querySelectorAll('.pv-psel')) {
     const r = rows.find((x) => x.slug === el.dataset.slug);
     buildProfileSelect(el, r.own, boardName, async (id) => {
-      try { await api('PATCH', `/api/projects/${seg(r.slug)}`, { profile_id: id }, { quiet: true }); } catch (e) { styledAlert(refusalLine('Not saved', e, tr)); }
+      try { await api('PATCH', `/api/projects/${seg(r.slug)}`, { profile_id: id }, { quiet: true }); } catch (e) { styledAlert(refusalLine('Not saved', e, tr)); backToBoard(); }
     });
   }
 }

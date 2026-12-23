@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 // the same rule the ssh routes check a host with: a name that ssh cannot take for an option
@@ -16,6 +16,20 @@ const readSmall = (p) => {
     const st = statSync(p);
     return st.isFile() && st.size <= FILE_MAX ? readFileSync(p, 'utf8') : null;
   } catch { return null; }
+};
+// the first whole line
+const readTail = (p) => {
+  let fd;
+  try {
+    const st = statSync(p);
+    if (!st.isFile()) return null;
+    if (st.size <= FILE_MAX) return readFileSync(p, 'utf8');
+    fd = openSync(p, 'r');
+    const buf = Buffer.alloc(FILE_MAX);
+    const n = readSync(fd, buf, 0, FILE_MAX, st.size - FILE_MAX);
+    const text = buf.toString('utf8', 0, n);
+    return text.slice(text.indexOf('\n') + 1);
+  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 };
 const usable = (h) => Boolean(h) && HOST_RE.test(h) && !CODE_HOSTS.has(h.toLowerCase()) && !LOCAL.has(h.toLowerCase());
 const unquote = (s) => s.replace(/^"(.*)"$/, '$1');
@@ -65,7 +79,7 @@ export function configHosts(sshDir, home) {
 
 /* Host names of known_hosts: hashed lines (`|1|…`) say nothing, `[host]:port` is kept only on port 22. */
 export function knownHosts(sshDir) {
-  const text = readSmall(join(sshDir, 'known_hosts'));
+  const text = readTail(join(sshDir, 'known_hosts'));
   if (text == null) return [];
   const out = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -100,7 +114,7 @@ export function sshHosts({ home, projects = [] }) {
   const aliasTarget = new Map();
   const covered = new Set();
   for (const b of blocks) {
-    if (b.hostname && CODE_HOSTS.has(b.hostname.toLowerCase())) continue;
+    if (b.hostname && (CODE_HOSTS.has(b.hostname.toLowerCase()) || LOCAL.has(b.hostname.toLowerCase()))) continue;
     for (const n of b.names) {
       if (/[*?!]/.test(n)) continue;
       const to = b.hostname && b.hostname !== '%h' ? b.hostname : n;

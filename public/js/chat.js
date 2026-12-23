@@ -16,6 +16,7 @@ import { paceStep, paceWords, stalled } from './pace-rules.js';
 import { contextMeter, tokensPhrase } from './usage-rules.js';
 import { otherBoardLine } from './term-owner-rules.js';
 import { freshBlocks, glideBy, liveChanged } from './chat-motion-rules.js';
+import { keepSelection, withQuote } from './chat-quote.js';
 
 const TURNS_STEP = 15;
 const STEP_KIND = {
@@ -63,6 +64,12 @@ export const chatDirty = () => [...mounted].some((c) => (drafts.get(c.key) || ''
 export const chatTakesAsk = (id) => [...mounted].some((c) => c.shown && c.askId === id);
 export function chatAsksChanged() {
   for (const c of mounted) if (c.data) c.paintAsk(c.data);
+}
+
+export function quoteChat(el) {
+  const log = el?.closest?.('.chat-log');
+  const c = log && [...mounted].find((x) => x.log === log);
+  return c?.shown && c.data?.send ? c : null;
 }
 
 /** The stream said a session's chat changed: the chats on screen that show it read it again. */
@@ -719,6 +726,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     const anchor = atEnd ? null : seenTurn();
     const lit = liveNow(d);
     const sending = sentHTML(d);
+    const reselect = typeof keepSelection === 'function' ? keepSelection(log) : null;
     if (!d.session) {
       log.innerHTML = `<div class="chat-empty muted">${esc(tr('Claude has not worked on this task yet'))}</div>`;
     } else if (d.away) {
@@ -736,6 +744,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
           pic: (id) => `/api/tasks/${seg(c.key)}/chat/picture/${seg(id)}?session=${encodeURIComponent(c.session)}` })).join('')
         + sending;
     }
+    reselect?.();
     showLive(lit, d);
     if (!runClock && log.querySelector('.chat-run-time')) runClock = setInterval(tickRuns, 1000);
     // stopped (Esc) or ended its turn rings no event once its last line is written: the light stayed on for good
@@ -1157,6 +1166,14 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
   c.paintImages = paintImages;
   c.input = input;
   c.grow = grow;
+  c.log = log;
+  c.quote = (quote) => {
+    input.value = withQuote(input.value, quote);
+    input.oninput();
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollTop = input.scrollHeight;
+  };
   // the chat takes a picture only while it can talk; else the card's own paste makes it an attachment, as before
   const pictures = (list) => [...(list || [])].filter((f) => f && f.type?.startsWith('image/'));
   input.addEventListener('paste', (e) => {

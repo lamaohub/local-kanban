@@ -16,17 +16,19 @@ import { startAway } from './away.js';
 import { renderLimits } from './limits.js';
 import { blockZoom } from './no-zoom.js';
 import { wirePaths } from './open-path.js';
+import { wireQuotes } from './chat-quote.js';
 import { watchTyping } from './lost-field.js';
 import { initGlyphs } from './glyphs.js';
 import { openAttentionList } from './attention.js';
 import { openSearch } from './search.js';
 import { columnsDirty } from './now-terms.js';
-import { chatDirty } from './chat.js';
+import { chatDirty, quoteChat } from './chat.js';
 import { localStore, sessionStore } from './store.js';
 import { takePick } from './pick.js';
 
 /* ── init ── */
 wirePaths();
+wireQuotes(quoteChat);
 $('new-task').onclick = () => openDrawerNew('backlog');
 $('drawer-close').onclick = closeDrawer;
 $('drawer-menu').onclick = openDrawerMenu;

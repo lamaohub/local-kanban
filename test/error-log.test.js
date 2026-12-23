@@ -177,3 +177,18 @@ test('a browser error report with a message or scope that is no text is a 400, a
   assert.equal((await app.inject({ method: 'POST', url: '/api/errors', payload: { message: 'a number scope', scope: 5 } })).statusCode, 200);
   await app.close();
 });
+
+// operation's — the new failure showed nowhere
+test('a failure after the same one was resolved, or of another queue operation, is a record of its own', async () => {
+  const { resolveErrors } = await import('../src/db.js');
+  clear();
+  logError('sync', 'update_issue', 'gh is down', null, 71);
+  logError('sync', 'update_issue', 'gh is down', null, 71);
+  assert.deepEqual(rows().map((r) => r.repeats), [1]);
+  logError('sync', 'update_issue', 'gh is down', null, 72);
+  assert.deepEqual(rows().map((r) => r.repeats), [0, 1], 'another operation\'s failure was counted on this one');
+  resolveErrors(72);
+  logError('sync', 'update_issue', 'gh is down', null, 72);
+  const open = db.prepare('SELECT op_id FROM app_errors WHERE resolved_at IS NULL ORDER BY id').all().map((r) => r.op_id);
+  assert.deepEqual(open, [71, 72], 'the new failure is a repeat of a resolved one: nothing open to see');
+});

@@ -100,3 +100,9 @@ test('a row of rules in the typed words is not the bottom of the field', () => {
   const twice = ['⏺ Done.', '', R, '❯ a list', '  ────────────', '  ❯ picked', R, '  auto mode on'];
   assert.equal(promptBox(rows(twice)).text, 'a list\n────────────\n❯ picked');
 });
+
+test('«[Image #3]» written by the person is words, not a picture that arrived (CK-1132)', () => {
+  assert.equal(inField('look at [Image #3] again', 'look at [Image #3] again', ['/d/a.png']), false, 'sent before its picture was in the field');
+  assert.equal(inField('[Image #4] look at [Image #3] again', 'look at [Image #3] again', ['/d/a.png']), true);
+  assert.equal(inField('[Image #4] [Pasted text #1 +30 lines]', 'long words with [Image #3] in them', ['/d/a.png']), true, 'words folded into a paste are not on the screen');
+});

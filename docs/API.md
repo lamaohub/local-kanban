@@ -173,7 +173,7 @@ session has ended or, without a session, nothing has moved for two hours. Live r
 newest on top, then the stale ones, the most recently left on top. A task is `{id, key, project,
 project_name, title, preview, status, blocked, updated_at, checklist_n, checked_n, percent, focus,
 stale_h}`, listed top to bottom: handed in, the one its session is on (`focus`), the rest by stage, then
-To do. Its `percent` follows the checklist when it has one, the stage otherwise (`todo` 0, `prep` 25,
+To do. Its `percent` follows the checklist when it has one (the board's, else the `- [ ]` lines of the description once one is ticked), the stage otherwise (`todo` 0, `prep` 25,
 `doing` 50, `deploy` 75, `review` and `done` 100); `stale_h` is the hours without a move, past two.
 `tasks_n` counts the tasks in work — the same sum as the projects' `c_prep`, `c_doing` and `c_deploy`.
 

@@ -116,3 +116,24 @@ test('not a session id — 400', async () => {
   assert.equal(r.statusCode, 400);
   assert.equal(JSON.parse(r.body).field, 'session');
 });
+
+test('the person\'s Continue lifts the mark; a mark older than 30 days goes, a younger one stays', async () => {
+  const marks = () => JSON.parse(db.prepare("SELECT value FROM kv WHERE key = 'now.dismissed'").get()?.value || '{}');
+  const DAY = 24 * 3600_000;
+  now.dismissRun(SW, Date.now() - 31 * DAY);
+  now.dismissRun(SP, Date.now() - 29 * DAY);
+  assert.deepEqual(Object.keys(marks()).sort(), [SW, SP]);
+  now.dismissRun('33333333-3333-4333-8333-333333333333');
+  assert.deepEqual(Object.keys(marks()).sort(), [SP, '33333333-3333-4333-8333-333333333333'], 'the old mark stays for good, or a young one went');
+  await live.refreshLive(() => false, look([]));
+  now.dismissRun(SW);
+  assert.equal(runIn(await nowAnswer(), SW)?.dismissed, true);
+  now.undismissRun(SW);
+  assert.equal(runIn(await nowAnswer(), SW)?.dismissed, undefined);
+  // the route of Continue, after its start went through: the stand of a real start is board-resume.test.js
+  const src = readFileSync(new URL('../src/routes/system.js', import.meta.url), 'utf8');
+  // found by its code alone: the public snapshot has no comments
+  const at = src.indexOf('continuedByPerson(sid);');
+  assert.ok(at > 0 && src.indexOf('continuedByPerson(sid);', at + 1) < 0, 'the start of Continue is not where it was');
+  assert.match(src.slice(at, at + 400), /\n {4}undismissRun\(sid\);[\s\S]*?\n {4}markResumed\(sid\);/, '«Continue» leaves the run hidden from «Broken terminals» for good');
+});

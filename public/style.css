@@ -1973,6 +1973,25 @@ html[data-design="v3"] .chat-form .chat-box textarea { padding: 4px 4px 2px; bor
 .chat-fly-imgs { position: fixed; z-index: 46; pointer-events: none; display: flex; align-items: flex-end; }
 .chat-enter { animation: chat-enter .3s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes chat-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.chat-quote {
+  --tail: 50%; position: fixed; z-index: 46; display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 0; padding: 0 11px 0 9px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 12.5px; white-space: nowrap;
+  box-shadow: 0 6px 18px var(--shadow); cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(5px) scale(.94); transform-origin: var(--tail) 100%;
+  transition: opacity .16s ease, transform .22s cubic-bezier(.2, .8, .2, 1), visibility 0s .16s;
+}
+.chat-quote.under { transform: translateY(-5px) scale(.94); transform-origin: var(--tail) 0; }
+.chat-quote.on { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
+.chat-quote > svg { flex: none; color: var(--accent); }
+.chat-quote::after {
+  content: ''; position: absolute; left: var(--tail); bottom: -5px; width: 8px; height: 8px; margin-left: -4px; background: inherit;
+  border: solid var(--border); border-width: 0 1px 1px 0; border-bottom-right-radius: 2px; transform: rotate(45deg);
+}
+.chat-quote.under::after { bottom: auto; top: -5px; transform: rotate(225deg); }
+.chat-quote:hover, .chat-quote:focus-visible { border-color: var(--border-hover); outline: none; }
+.chat-quote:hover::after, .chat-quote:focus-visible::after { border-color: var(--border-hover); }
+@media (hover: none) { .chat-quote { height: 36px; padding: 0 14px 0 12px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .chat-quote { transition: none; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .chat-thumb.in, .chat-enter { animation: none; }
   .chat-thumb, .chat-box, .chat-model svg, .chat-send { transition: none; }

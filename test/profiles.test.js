@@ -375,6 +375,13 @@ test('CK-1116: page publishing is a field of the profile; kb sets servers, plugi
   for (const bad of [['profile', 'add', 'none'], ['profile', 'add', 'ALL'], ['profile', 'edit', 'Kb lean', '--name', 'None']]) {
     assert.equal((await kb(...bad)).code, 2, `${bad.join(' ')}: a name that «kb profile board none» could never pick`);
   }
+  assert.match((await kb('profile', 'edit', 'Lean', '--name', 'KB lean')).err, /there already/);
+  assert.equal((await kb('profile', 'edit', 'Kb lean', '--name', 'Kb Lean')).code, 0, 'the case of its own name could not be changed');
+  await kb('profile', 'edit', 'Kb lean', '--name', 'Kb lean');
+  for (const name of ['none', 'ALL']) assert.equal((await post({ name })).json().field, 'name', name);
+  const typo = await kb('profile', 'edit', 'Kb lean', '--mcp', 'pw,plawright');
+  assert.equal(typo.code, 2);
+  assert.match(typo.err, /no MCP server «plawright»/);
   // the switch of publishing: kept through a new set of variables, and counted against the limit
   const kept = (await app.inject({ method: 'PATCH', url: `/api/profiles/${lean.id}`, payload: { env: { SOME_KEY: P.KEEP } } })).json();
   assert.equal(kept.artifacts, false, 'a new set of variables without the switch turned publishing back on');

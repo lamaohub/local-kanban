@@ -267,12 +267,15 @@ async function send(c, body) {
 
 async function closeColumn(c) {
   if (!c.key) return;
-  if (!c.ended && !await styledConfirm(tr('Close this terminal? Its Claude stops at once.'), { okLabel: tr('Close'), danger: true })) return;
+  // `c.ended` is empty: the page asked about a Claude long gone, and the column came back a minute later
+  // (a Claude the page has just seen alive is asked about, whatever the list of a moment ago says)
+  const ended = c.ended || (!c.live && Boolean(c.run?.ended));
+  if (!ended && !await styledConfirm(tr('Close this terminal? Its Claude stops at once.'), { okLabel: tr('Close'), danger: true })) return;
   try { await api('DELETE', `/api/tasks/${seg(c.key)}/terminal`, undefined, { quiet: true }); } catch (e) {
     if (refusalText(e).gone) { sayRefused(e, c.key); return; }
     if (e?.status !== 404) { styledAlert(refusalLine('Could not stop Claude', e, tr)); return; } // 404: no terminal any more
   }
-  if (c.ended) {
+  if (ended) {
     try { await api('DELETE', `/api/now/${seg(c.id)}`, undefined, { quiet: true }); } catch (e) {
       styledAlert(refusalLine('Could not take the terminal off', e, tr)); return;
     }
@@ -282,7 +285,7 @@ async function closeColumn(c) {
   drop(c);
   cols.delete(c.id);
   if (!cols.size) stop();
-  if (c.ended) renderNow();
+  if (ended) renderNow();
 }
 
 /** The runs whose column is not closed from the column a moment ago (the server sees it a few seconds later). */

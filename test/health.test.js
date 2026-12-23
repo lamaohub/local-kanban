@@ -270,6 +270,14 @@ test('CK-1097: REVIEW.md of the default branch, its size and includes; only in t
   assert.equal(r.root, join(git, 'one'), 'a project in a subfolder names the root whose REVIEW.md it is');
   assert.deepEqual(reviewIncludes('@a.md\n  @b.md  \nsee @c.md\n@d/e.md\n@.claude/skills/x/SKILL.md\n@.claude/skills/x/y/SKILL.md'), ['a.md', 'b.md', '.claude/skills/x/SKILL.md']);
 
+  assert.deepEqual(reviewIncludes('R\n<!--\n@a.md\n-->\n@b.md'), ['b.md'], 'a line inside a comment, or one after it was closed');
+  assert.deepEqual(reviewIncludes('<!-- closed --> <!-- open\n@a.md\n```\n-->\n@b.md'), ['b.md'], 'a fence written inside a comment is no fence');
+  for (const tag of ['pre', 'SCRIPT', 'style', 'textarea']) {
+    assert.deepEqual(reviewIncludes(`<${tag} class="x">\n@a.md\n</${tag}>\n@b.md`), ['b.md'], tag);
+    assert.deepEqual(reviewIncludes(`<${tag}>\n@a.md`), [], `${tag} left open`);
+  }
+  assert.deepEqual(reviewIncludes('Write `<!--` and `<pre>` in code\n<prefix>\n```\n<!--\n```\n@a.md'), ['a.md'], 'a tag named in code opened a block');
+
   // 2: not on main — only in another branch and in the working copy
   const two = join(git, 'two-seed');
   g(git, 'init', '-q', '-b', 'main', two);
@@ -468,4 +476,33 @@ test('REVIEW.md: a link read through to its target, line ends of the checkout, i
   assert.deepEqual(includePlan(['big.md', 'small.md'], ents, 50, { files: 8, bytes: 150, skill_bytes: 30 }), { files: 1, bytes: 60, skipped: [{ name: 'big.md', why: 'bytes' }] });
   assert.equal(linkTarget('REVIEW.md', 'docs/../x.md'), 'x.md');
   for (const t of ['../x.md', '/etc/x', '..', '.', '']) assert.equal(linkTarget('REVIEW.md', t), null, t);
+});
+
+test('CK-1132: a launch profile\'s settings turn the memory off; an on-demand file keeps its last line break; a link counts once', async () => {
+  const proj = join(root, 'flag/proj');
+  mkdirSync(proj, { recursive: true });
+  const off = { env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } };
+  assert.notEqual(await memoryFile(proj), null);
+  assert.equal(await memoryFile(proj, off), null, 'the profile of the start is not looked at');
+  put('flag/proj/.claude/settings.local.json', JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }));
+  assert.equal(await memoryFile(proj, off), null, '--settings stand above the project\'s own files');
+  put('managed/managed-settings.json', JSON.stringify({ env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' } }));
+  try { assert.notEqual(await memoryFile(proj, off), null, 'and under the managed ones'); } finally { rmSync(join(root, 'managed'), { recursive: true, force: true }); }
+
+  put('flag/proj/CLAUDE.md', 'main\n@shared.md\n');
+  put('flag/proj/shared.md', 'shared\n');
+  put('flag/proj/sub/CLAUDE.md', '12345\n');
+  put('flag/proj/.claude/rules/when.md', '---\npaths:\n  - "x/**"\n---\nr\n');
+  symlinkSync(join(proj, 'shared.md'), join(proj, 'CLAUDE.local.md'));
+  const p = await projectHealth(proj, new Set());
+  assert.deepEqual(Object.fromEntries(p.nested.map((f) => [f.kind, f.chars])), { nested: 6, scoped: '---\npaths:\n  - "x/**"\n---\nr\n'.length }, 'a file loaded on demand lost its last line break');
+  assert.equal(p.files.filter((f) => /shared\.md|CLAUDE\.local\.md/.test(f.path)).length, 1, 'one file reached by its name and through a link was counted twice');
+});
+
+test('CK-1132: a folder named in decomposed letters gives the memory\'s name in composed ones', async () => {
+  const nfd = join(root, 'nfd', 'Café Zoë'.normalize('NFD'));
+  mkdirSync(nfd, { recursive: true });
+  assert.equal(await memoryHome(nfd), (await memoryHome(nfd)).normalize('NFC'));
+  mkdirSync(join(nfd, '.git'));
+  assert.equal(await memoryHome(nfd), (await memoryHome(nfd)).normalize('NFC'), 'the same for a repository');
 });

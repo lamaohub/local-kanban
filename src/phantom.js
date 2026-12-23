@@ -490,7 +490,10 @@ export function trustAsk(screen) {
   let head = -1;
   lines.forEach((l, i) => { if (TRUST_HEAD.test(l)) head = i; });
   if (head < 0) return null;
-  const opts = lines.slice(head + 1).filter((l) => TRUST_YES.test(l) || TRUST_NO.test(l));
+  const isOpt = (l) => TRUST_YES.test(l) || TRUST_NO.test(l);
+  const opts = lines.slice(head + 1).filter(isOpt);
+  // another question open under it took the board's ↵ — an answer to that other question
+  if (lines.slice(lines.findLastIndex(isOpt) + 1).filter((l) => l.trim()).length > 2) return null; // a narrow window may wrap the footer
   const yes = opts.findIndex((l) => TRUST_YES.test(l));
   const at = opts.findIndex((l) => /^\s*[❯>]/.test(l));
   if (yes < 0 || at < 0 || !QUESTION_END.test(lastLines(lines.join('\n'), 3))) return null;
