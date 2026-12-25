@@ -692,6 +692,23 @@ test('CK-1138: «Audit» opens a task in To do that tells Claude to change nothi
   clearClaudes();
 });
 
+test('CK-1138: the audit is told to change nothing in both languages', async () => {
+  const { kvSet } = await import('../src/db.js');
+  const was = db.prepare("SELECT value FROM kv WHERE key = 'ui.lang'").get()?.value;
+  const wants = { en: [/Change no file/, /Apply nothing/],
+    ru: [/\u0424\u0430\u0439\u043b\u044b \u043d\u0435 \u043c\u0435\u043d\u044f\u0442\u044c/, /\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0442\u044c/] };
+  try {
+    for (const [lang, words] of Object.entries(wants)) {
+      kvSet('ui.lang', lang);
+      const { key, created } = (await audit('hf')).json();
+      assert.equal(created, true);
+      const said = task(key).description;
+      db.prepare("UPDATE tasks SET status = 'cancelled' WHERE description = ?").run(said);
+      for (const want of words) assert.match(said, want, `${lang}: the audit is not told to change nothing`);
+    }
+  } finally { if (was) kvSet('ui.lang', was); else db.prepare("DELETE FROM kv WHERE key = 'ui.lang'").run(); }
+});
+
 test('CK-1137/CK-1138: the row says a file is cut to its start; «Audit» opens its task and starts Claude, the row then names it', async () => {
   clearClaudes();
   const sp = db.prepare("SELECT id FROM projects WHERE slug = 'sp'").get().id;

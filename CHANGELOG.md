@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.57]
+
+### Changed
+
+- **Nothing changes in how the board works: this version adds tests.** A task made in the link picker and sent again after a lost answer is checked to be the same task, and the *Audit* of *Health* is checked to tell Claude to change nothing in both languages.
+
 ## [2.0.0-beta.56]
 
 ### Changed
