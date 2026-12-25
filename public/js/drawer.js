@@ -433,6 +433,7 @@ document.addEventListener('visibilitychange', refreshCommentTimes);
 
 const unsentComments = createUnsentComments();
 export const commentKeys = createCommentKeys();
+const linkKeys = createCommentKeys();
 export const unsentToken = (key, body) => unsentComments.tokenOf(key, body);
 /** The server said the key is of a deleted comment: an entry under it would swallow new words of the same text. */
 export function dropUnsentByToken(key, token) {
@@ -649,7 +650,6 @@ let termBase = null;
 let termSeen = null;
 let termReq = 0;
 let termOpenNext = null;
-const termUntrusted = new Set();
 const LOGIN_NEEDED = /Please run \/login|Not logged in|OAuth access token is invalid|Invalid API key|authentication rejected \(401\)/i;
 const LOGIN_DONE = /Login successful|Logged in as/i;
 const AUTO_OFFER = /^\s*[❯>]?\s*(\d)\.\s+Yes, and switch to auto mode/;
@@ -673,9 +673,8 @@ const shortUrl = (u) => {
   return s.length > 48 ? `${s.slice(0, 47)}…` : s;
 };
 
-export function openTerminalOf(key, { session, trusted } = {}) {
+export function openTerminalOf(key) {
   if (!key) return;
-  if (session && trusted === false) termUntrusted.add(session);
   termOpenNext = key;
   openDrawer(key);
 }
@@ -810,7 +809,7 @@ function renderTerminal(r) {
   const bare = noted && bareMode(r.screen);
   const login = noted && !bare && needsLogin(r.screen || '');
   const offer = noted && !login && getSetting('permission') === 'auto' ? autoOffer(r.screen || '') : null;
-  const trust = noted && !login && !offer && termUntrusted.has(r.session);
+  const trust = noted && !login && !offer && r.trust;
   const noteEl = $('term-note');
   const kind = bare ? 'bare' : login ? 'login' : (offer ? `auto${offer}` : (trust ? 'trust' : ''));
   noteEl.classList.toggle('hidden', !kind);
@@ -923,7 +922,6 @@ async function termSend(body) {
     else styledAlert(refusalLine('Could not type into the terminal', e, tr));
     return false;
   }
-  termUntrusted.delete(termInfo.session);
   termFollow = true;
   termSeen = null;
   termSoon(250);
@@ -2132,7 +2130,8 @@ function openLinkPicker(rel, key) {
   async function create(title) {
     if (!project) { fail(tr('pick a project first')); return; }
     let created;
-    try { created = await api('POST', '/api/tasks', { project, title, status: 'backlog' }); }
+    const sent = `${project}\n${title}`;
+    try { created = await api('POST', '/api/tasks', { project, title, status: 'backlog', client_key: linkKeys.of(key, sent) }); linkKeys.done(key, sent); }
     catch (e) { linkRefused(e, key, null, picker); return; }
     await link(created.key);
     openDrawer(created.key);
@@ -2794,6 +2793,7 @@ async function resendTaskEdit(key) {
   if (here && state.drawerKey === key && drawerSnapshot) Object.assign(drawerSnapshot, dirty);
   if (here && state.drawerKey === key && refusedNote !== key && !refusedTyped.has(key)) showSaveNote(null);
 }
+const formKeys = createCommentKeys();
 const unsentCreates = new Map();
 function editRefusedText(e) {
   if (e?.offline) return tr('The change is not saved yet: there is no connection to the board. It is sent by itself once the connection is back, or click “Send again”.');
@@ -2928,7 +2928,7 @@ async function createTask(formId, body, pend) {
   let created;
   creatingForm = formId;
   try {
-    created = await api('POST', '/api/tasks', body);
+    created = await api('POST', '/api/tasks', { ...body, client_key: formKeys.of('new', formId) });
   } catch (e) {
     const left = leftForms.get(formId);
     leftForms.delete(formId);
@@ -2941,6 +2941,7 @@ async function createTask(formId, body, pend) {
   } finally {
     if (creatingForm === formId) creatingForm = null;
   }
+  formKeys.done('new', formId);
   unsentCreates.delete(formId);
   dropUnsaved(`new:${formId}`);
   if (formId === newFormId) showSaveNote(null);
@@ -2957,7 +2958,7 @@ async function createTask(formId, body, pend) {
     $('drawer-menu').classList.remove('hidden');
     renderChecklist([]);
     drawerPinned = created.pinned ? 1 : 0;
-    buildStatusSelect(selVal('d-status'), false, drawerLabels.includes('noclaude'));
+    buildStatusSelect(created.repeated ? created.status : selVal('d-status'), false, drawerLabels.includes('noclaude'));
     renderDrawerLinks([]);
     renderIssueRow(created);
     renderTaskProfile(created);
@@ -2967,7 +2968,12 @@ async function createTask(formId, body, pend) {
   }
   const left = here ? null : leftForms.get(formId);
   leftForms.delete(formId);
-  if (left) {
+  if (created.repeated && !here) {
+    const { status, project, ...typed } = { ...body, ...left?.body };
+    const rest = changedFields(typed, fieldsSnapshot(created));
+    if (Object.keys(rest).length) { queueTaskEdit(created.key, rest); retryUnsaved(); }
+    if (left) pend = left.pend;
+  } else if (left) {
     const rest = changedFields(left.body, fieldsSnapshot(created));
     if (Object.keys(rest).length) { queueTaskEdit(created.key, rest); retryUnsaved(); }
     pend = left.pend;

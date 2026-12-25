@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { canRetry, changedFields, createRefusedTyped, createTurns, createUnsentEdits, refusalLine, refusalText, refusedFields } from '../public/js/unsaved.js';
+import { canRetry, changedFields, createCommentKeys, createRefusedTyped, createTurns, createUnsentEdits, refusalLine, refusalText, refusedFields } from '../public/js/unsaved.js';
 
 const src = readFileSync(new URL('../public/js/drawer.js', import.meta.url), 'utf8');
 const take = (head, end = '\n}\n') => {
@@ -22,6 +22,7 @@ function page(tasks = []) {
       querySelector: () => null };
   };
   const db = new Map(tasks.map((t) => [t.key, { id: 1, project: 'vv', status: 'todo', priority: 0, labels: [], description: '', ...t }]));
+  const made = new Map();
   const held = []; // requests the test lets go itself
   const timers = new Map();
   let n = 1;
@@ -31,17 +32,18 @@ function page(tasks = []) {
     state: { drawerKey: null, openingKey: null, drawerProject: 'vv', slug: 'vv', tasks: [], projects: [] },
     ALL: '*', selectedIds: new Set(), DrawerSync: { cardLocked: () => false }, tr: (s) => s, seg: String,
     canRetry, changedFields, refusalLine, refusalText, refusedFields,
-    unsentOf: () => [], esc: String,
+    unsentOf: () => [], esc: String, formKeys: createCommentKeys(),
     hold: () => false, // (method, key) → true: the answer waits in `held`
     api: (method, path, body) => {
       const key = path.split('/')[3];
       const answer = () => {
-        if (method === 'POST') { const t = { id: 9, key: 'VV-9', priority: 0, labels: [], status: 'backlog', pinned: 0, ...body, title: body.title || 'untitled' }; db.set(t.key, t); return { ...t }; }
+        if (method === 'POST' && made.has(body.client_key)) return { ...made.get(body.client_key), repeated: true };
+        if (method === 'POST') { const t = { id: 9, key: 'VV-9', priority: 0, labels: [], status: 'backlog', pinned: 0, ...body, title: body.title || 'untitled' }; db.set(t.key, t); made.set(body.client_key, t); return { ...t }; }
         if (method === 'PATCH') { const { description_base: _b, ...f } = body; Object.assign(db.get(key), f); }
         return { ...db.get(key) };
       };
       if (!box.hold(method, key)) return Promise.resolve().then(answer);
-      return new Promise((ok, fail) => { held.push({ method, key, go: () => ok(answer()), fail }); });
+      return new Promise((ok, fail) => { held.push({ method, key, go: () => ok(answer()), fail, lose: () => { answer(); fail(Object.assign(new Error('Failed to fetch'), { offline: true })); } }); });
     },
     setTimeout: (fn, ms) => { timers.set(n, { fn, ms }); return n++; },
     clearTimeout: (id) => { timers.delete(id); },
@@ -172,4 +174,41 @@ test('the form of a new task holds nothing of the card it took the place of', as
   for (const id of ['d-profile', 'd-branch', 'd-desc-conflict']) { p.box.$(id).classList.remove('hidden'); p.box.$(id).innerHTML = '<button>of VV-1</button>'; }
   p.box.openDrawerNew('todo');
   for (const id of ['d-profile', 'd-branch', 'd-desc-conflict']) assert.ok(p.box.$(id).classList.contains('hidden'), `${id} of the card before stays in the form and changes that task`);
+});
+
+test('a task whose answer was lost is not made twice, and what was typed after it is saved in it', async () => {
+  for (const left of [false, true]) {
+    const p = page();
+    p.box.openDrawerNew('backlog');
+    p.box.hold = (m) => m === 'POST';
+    p.type('d-title', 'F');
+    await settle();
+    p.type('d-title', 'ix the header');
+    if (left) p.box.closeDrawer();
+    p.held.shift().lose();
+    await settle();
+    p.box.hold = () => false;
+    if (left) { const [[form, job]] = [...p.box.unsentCreates]; await p.box.createTask(form, job.body, job.pend); }
+    else await p.pause();
+    await p.pause();
+    assert.equal(p.db.size, 1, 'a second task was made');
+    assert.equal(p.db.get('VV-9').title, 'Fix the header', `${left ? 'left' : 'open'}: the task kept the words of the lost send`);
+  }
+});
+
+test('a task taken into work before its form heard of it is not put back', async () => {
+  const p = page();
+  p.box.openDrawerNew('backlog');
+  p.box.hold = (m) => m === 'POST';
+  p.type('d-title', 'Fix');
+  await settle();
+  p.box.closeDrawer();
+  p.held.shift().lose();
+  await settle();
+  p.db.get('VV-9').status = 'prep';
+  p.box.hold = () => false;
+  const [[form, job]] = [...p.box.unsentCreates];
+  await p.box.createTask(form, { ...job.body, status: 'backlog' }, job.pend);
+  await settle();
+  assert.equal(p.db.get('VV-9').status, 'prep');
 });

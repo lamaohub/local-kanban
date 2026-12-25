@@ -23,6 +23,10 @@ const SEG_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 class ToolError extends Error {}
 const STATUSES = ['backlog', 'todo', 'prep', 'doing', 'ready', 'deploy', 'review', 'done', 'cancelled'];
 
+const ANSWER_MS = Number(process.env.KB_TIMEOUT_MS) > 0 ? Number(process.env.KB_TIMEOUT_MS) : 60_000;
+const silent = (method) => `the board took the request and did not answer in ${Math.round(ANSWER_MS / 100) / 10} s`
+  + (method === 'GET' ? '' : ' — it may have done what was asked all the same: check before repeating it');
+
 async function board(method, path, body) {
   let res;
   try {
@@ -30,12 +34,17 @@ async function board(method, path, body) {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(ANSWER_MS),
     });
-  } catch {
+  } catch (e) {
+    if (e?.name === 'TimeoutError') throw new ToolError(silent(method));
     throw new ToolError(`the board at ${BASE} does not answer — start it (local-kanban start) or set KB_URL`);
   }
   let data = null;
-  try { data = await res.json(); } catch { /* an empty or non-JSON answer — said below when it matters */ }
+  try { data = await res.json(); } catch (e) {
+    if (e?.name === 'TimeoutError') throw new ToolError(silent(method));
+    /* an empty or non-JSON answer — said below when it matters */
+  }
   if (!res.ok) throw new ToolError(`the board refused (${res.status}): ${data?.error || res.statusText}`);
   return data;
 }

@@ -92,6 +92,10 @@ function key(id) {
 function noteKey(body) {
   return 'kb-' + createHash('sha256').update(`${SESSION}\n${body}`).digest('hex').slice(0, 40);
 }
+// later is another task, and there is nothing to tell the two apart by.
+function taskKey(body) {
+  return SESSION ? { client_key: 'kb-' + createHash('sha256').update(`${SESSION}\nadd\n${JSON.stringify(body)}`).digest('hex').slice(0, 40) } : {};
+}
 async function postNote(id, body) {
   const c = await api('POST', `/api/tasks/${key(id)}/comments`, { body, author: 'claude', client_key: noteKey(body) }, NOTE);
   if (c.deleted) die(`kb: the same note was on ${id} and was deleted there — not written again; change the words to add it`);
@@ -119,6 +123,14 @@ function profileLine(p) {
   return `${p.name} — ${bits.join(' · ')}`;
 }
 
+// of a loaded Mac; the board may still do what was asked, so kb says that, and a repeat of kb add, note, review is safe.
+const ANSWER_MS = Number(process.env.KB_TIMEOUT_MS) > 0 ? Number(process.env.KB_TIMEOUT_MS) : 60_000;
+function silent(method, path) {
+  const after = method === 'GET' ? ''
+    : path === '/api/tasks/take' ? ' — a task may have been taken all the same: look at kb ls <project> -s prep before the next kb take'
+      : ' — whether it did what was asked is not known: check before you repeat it';
+  die(`kb: the board took the request and did not answer in ${Math.round(ANSWER_MS / 100) / 10} s${after}`, EXIT.DOWN);
+}
 async function api(method, path, body, expect = null) {
   let res;
   try {
@@ -130,8 +142,10 @@ async function api(method, path, body, expect = null) {
         ...(HOST ? { 'X-Claude-Host-Session': HOST } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(ANSWER_MS),
     });
-  } catch {
+  } catch (e) {
+    if (e?.name === 'TimeoutError') silent(method, path);
     die('kb: board is not responding — pm2 restart kanban', EXIT.DOWN);
   }
   const shaped = (data) => {
@@ -147,7 +161,10 @@ async function api(method, path, body, expect = null) {
   // past the check above, and read as kb itself breaking.
   let text;
   try { text = await res.text(); }
-  catch { die(`kb: the board answered ${res.status} and broke off in the middle — whether it did what was asked is not known`, EXIT.BOARD_ERROR); }
+  catch (e) {
+    if (e?.name === 'TimeoutError') silent(method, path);
+    die(`kb: the board answered ${res.status} and broke off in the middle — whether it did what was asked is not known`, EXIT.BOARD_ERROR);
+  }
   let data = null;
   let parsed = false;
   try { data = JSON.parse(text); parsed = true; } catch { /* not JSON — see below */ }
@@ -702,7 +719,8 @@ const commands = {
       body.status = statusOf(args[si + 1]);
       if (!body.status) die('kb: status backlog|todo|prep|doing|ready|deploy|review|done');
     }
-    const t = await api('POST', '/api/tasks', body, TASK);
+    const t = await api('POST', '/api/tasks', { ...body, ...taskKey(body) }, TASK);
+    if (t.repeated) process.stderr.write('kb: this session has already added this very task — not added twice; change the words to add another\n');
     console.log(`${t.key} ${t.status} ${t.project}`); // the key first, whatever the batch says: the task is made
     if (epicKey) {
       const v = await api('POST', `/api/tasks/${epicKey}/epic/place`, { key: t.key, batch_name: batchWord }, EPIC);

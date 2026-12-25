@@ -47,8 +47,9 @@ function knownHosts(port) {
    (`OWNER_READ`): one is the whole database, `share.key` included, and the key is the door's secret. The board itself
    (tasks, the chat and terminals of Claude, answers to its questions) is shared, as the owner asked. */
 const OWNER_READ = [/^\/api\/backups(\/|$)/, /^\/api\/health\/stands(\/|$)/, /^\/api\/health\/start$/, /^\/api\/health\/load$/, /^\/api\/health\/permissions$/, /^\/api\/projects\/[^/]+\/files$/, /^\/api\/projects\/ssh-hosts$/,
+  /^\/api\/fs(\/|$)/,
   /^\/api\/tasks\/[^/]+\/(branch|pr|changes|attempts)(\/|$)/];
-const OWNER_ONLY = [/^\/api\/claude\/hooks/, /^\/api\/update/, /^\/api\/fs\/pick/, /^\/api\/open-path/, /^\/api\/skills/,
+const OWNER_ONLY = [/^\/api\/claude\/hooks/, /^\/api\/update/, /^\/api\/open-path/, /^\/api\/skills/,
   /^\/api\/projects\/(clone|server-git|ssh-check)/, /^\/api\/projects\/[^/]+\/docs/, /^\/api\/sync\/config/, /^\/api\/share/, /^\/api\/flow/,
   /^\/api\/tasks\/[^/]+\/chat\/run/, // the chat's command opens a Terminal window on the owner's screen
   /^\/api\/import\//,

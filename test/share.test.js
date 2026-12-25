@@ -287,6 +287,7 @@ test('CK-824: the list of refusals keeps the last ones only, and a wrong host as
 
 test('the computer itself stays the owner\'s: a guest reads, but does not change, its settings', async () => {
   for (const [method, path] of [['PUT', '/api/claude/hooks'], ['DELETE', '/api/claude/hooks'], ['POST', '/api/update'], ['POST', '/api/fs/pick'], ['POST', '/api/open-path'],
+    ['GET', '/api/fs'], ['GET', '/api/fs?path=~'], ['GET', '/api/fs?path=%2Fetc'],
     ['PUT', '/api/skills/kanban'], ['POST', '/api/backups/restore'], ['POST', '/api/projects/server-git'], ['PUT', '/api/projects/demo/docs/CLAUDE.md'],
     ['POST', '/api/sync/config'], ['PUT', '/api/share'], ['POST', '/api/share/reset'], ['POST', '/api/tasks/DM-1/chat/run'],
     ['POST', '/api/backups'], ['GET', '/api/backups'], ['GET', '/api/backups/kanban-2026-01-01.db'], ['GET', '/api/backups/restore'],
@@ -305,7 +306,7 @@ test('the computer itself stays the owner\'s: a guest reads, but does not change
 test('another spelling of the path is the same path: the door reads it decoded', async () => {
   for (const [method, path] of [['POST', '/api/upd%61te'], ['POST', '/api/fs/%70ick'], ['PUT', '/api/claude/hook%73'],
     ['PUT', '/api/%73kills/kanban'], ['POST', '/api/share/re%73et'], ['PUT', '/api/projects/demo/doc%73/CLAUDE.md'],
-    ['GET', '/api/b%61ckups'], ['GET', '/api/backup%73/x.db']]) {
+    ['GET', '/api/b%61ckups'], ['GET', '/api/backup%73/x.db'], ['GET', '/api/f%73?path=/']]) {
     const r = await ask(path, { method });
     assert.equal(r.status, 403, `${method} ${path}`);
     assert.equal(r.json.reason, 'guest');
@@ -319,6 +320,7 @@ test('the board itself refuses a guest by the route its router matched, whatever
   const ok = async () => ({ ok: true });
   board.post('/api/update', ok);
   board.post('/api/fs/pick', ok);
+  board.get('/api/fs', ok);
   board.put('/api/projects/:slug/docs/:name', ok);
   board.get('/api/skills', ok);
   board.get('/api/backups/:name', ok);
@@ -327,7 +329,7 @@ test('the board itself refuses a guest by the route its router matched, whatever
   try {
     const guest = { 'x-kb-guest': '1' };
     for (const [method, url] of [['POST', '/api/update'], ['POST', '/api/upd%61te'], ['POST', '/api/fs/%70ick'], ['PUT', '/api/projects/demo/docs/CLAUDE.md'],
-      ['GET', '/api/backups/x.db'], ['GET', '/api/b%61ckups/x.db']]) {
+      ['GET', '/api/backups/x.db'], ['GET', '/api/b%61ckups/x.db'], ['GET', '/api/fs?path=/'], ['GET', '/api/%66s']]) {
       const r = await board.inject({ method, url, headers: guest });
       assert.equal(r.statusCode, 403, `${method} ${url}`);
       assert.equal(r.json().reason, 'guest');

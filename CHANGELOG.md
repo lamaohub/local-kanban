@@ -8,6 +8,20 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.56]
+
+### Changed
+
+- **Words waiting for Claude stay when its terminal closes** — a restart of the Mac used to throw them away without a word. The chat shows them as not delivered: _Send again_ continues Claude and sends them, _Back to the field_ takes them back.
+- **GitHub sync pointed at another repository or owner asks whether the old one was renamed or this is another.** The board used to go on editing issues by their old numbers — somebody else's. Until you answer, nothing changes.
+- **`kb` and `kb-mcp` give up on a board that says nothing** after 60 seconds (`KB_TIMEOUT_MS`) instead of waiting for ever, and say what may have been done.
+- **A guest of the Wi-Fi board can no longer list the folders of your disk.**
+
+### Fixed
+
+- **A new task is not made twice** when the answer of the board is lost and the page or `kb add` sends it again.
+- **The note that the board answers Claude's question about a new folder** is shown in every tab, not only the one where the task was started, and goes with the question.
+
 ## [2.0.0-beta.55]
 
 ### Changed

@@ -1,7 +1,7 @@
 import { resolveTask } from './tasks.js';
 import { sayToTerminal, stillAsked } from '../terminal-say.js';
 import { typing } from '../chat-queue.js';
-import { COLS_MAX, COLS_MIN, KEYS, REPLY_MAX, foreign, noteLook, otherBoardRefusal, phantomMessage, phantomResize, phantomStop, questionOpen, taskTerminal, tmuxRefusal, widthFor } from '../phantom.js';
+import { COLS_MAX, COLS_MIN, KEYS, REPLY_MAX, foreign, noteLook, otherBoardRefusal, phantomMessage, phantomResize, phantomStop, questionOpen, taskTerminal, tmuxRefusal, trustAsk, widthFor } from '../phantom.js';
 import { logError } from '../db.js';
 import { scalarQuery } from '../query-params.js';
 import { SESSION_ID_RE } from '../claude-sessions.js';
@@ -38,6 +38,7 @@ export default async function terminalRoutes(app) {
     if (lay && !(await timed(req, 'resize', phantomResize(term.session, want))).err) term.cols = want;
     // whether Claude waits on an open question (a permission, the trust of a folder, a choice): «Claude review» says
     term.question = !term.dead && questionOpen(term.screen);
+    if (term.question && trustAsk(term.screen)) term.trust = true;
     return screens.answer(term, { seen: q.values.seen, delta: q.values.delta === '1' });
   });
 

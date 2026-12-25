@@ -344,7 +344,13 @@ export default async function chatRoutes(app) {
 
   app.post('/api/tasks/:id/chat/queue/:itemId/again', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    for (const s of await taskSessions(t.id)) if (sendAgain(s.session_id, req.params.itemId)) return { ok: true };
+    const holds = (await taskSessions(t.id)).map((s) => s.session_id).find((sid) => queued(sid).some((x) => x.id === req.params.itemId));
+    if (holds && queued(holds).find((x) => x.id === req.params.itemId).stuck === 'gone') {
+      const term = await taskTerminal(t.id, { session: holds });
+      if (!term || term.dead) return noClaude(reply, term);
+      if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
+    }
+    if (holds && sendAgain(holds, req.params.itemId)) return { ok: true };
     return reply.code(404).send({ error: 'these words are not waiting any more — they went, or were taken back' });
   });
 

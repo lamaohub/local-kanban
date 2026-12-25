@@ -351,6 +351,7 @@ command is just `… kb statusline --line`.
 | `KB_DATA_DIR` | `./data` | data directory (SQLite, attachments, backups) |
 | `KB_LOCAL_ROOT` | `~/claude-projects` | root folder scanned for local projects |
 | `KB_URL` | `http://127.0.0.1:3100` | board URL for the `kb` CLI |
+| `KB_TIMEOUT_MS` | `60000` | how long `kb` and `kb-mcp` wait for an answer of the board |
 | `KB_GH_OWNER` / `KB_GH_REPO` | — | GitHub sync target; empty = sync off (can also be set in Settings) |
 | `KB_PANEL_URL` | — | custom HTTP source of service statuses; empty = local `pm2 jlist` |
 | `KB_PANEL_INFO` | — | optional path to an external panel's info.json for category sync |

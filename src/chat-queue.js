@@ -14,6 +14,7 @@ export const NO_BOX_HOLD_MS = 5 * 60_000; // how long queued words wait for Clau
 
 const queues = new Map();
 const idleSince = new Map(); // session → since when it has been seen at its prompt
+const live = (q) => q.filter((x) => x.stuck !== 'gone').length; // words that still wait for their turn — the gone ones stand after them
 const stuckLook = new Map(); // session → when tmux was last asked whether the terminal of words not delivered is still there
 const STUCK_LOOK_MS = 5000;
 let seq = 0;
@@ -43,6 +44,8 @@ const list = (json) => { try { const v = JSON.parse(json); return Array.isArray(
 /** The queues kept before the board last stopped, back in memory; the ticking starts if any wait. */
 export function loadQueues() {
   let rows = [];
+  // words of a closed terminal wait for the person for as long as their task is there
+  try { db.prepare("DELETE FROM chat_queue WHERE stuck = 'gone' AND task_id NOT IN (SELECT id FROM tasks)").run(); } catch { /* no table: nothing kept */ }
   try { rows = db.prepare('SELECT * FROM chat_queue ORDER BY session_id, position').all(); } catch { return 0; }
   for (const r of rows) {
     const q = queues.get(r.session_id) || [];
@@ -74,9 +77,10 @@ export const queued = (session) => (queues.get(session) || [])
 
 export function enqueue(session, taskId, text, images = [], ids = []) {
   const q = queues.get(session) || [];
-  if (q.length >= QUEUE_MAX) return { full: true };
+  const n = live(q);
+  if (n >= QUEUE_MAX) return { full: true };
   const item = { id: `q${++seq}`, text, images, ids, at: Date.now(), task: taskId };
-  q.push(item);
+  q.splice(n, 0, item);
   queues.set(session, q);
   keep(session);
   ring(session);
@@ -85,7 +89,9 @@ export function enqueue(session, taskId, text, images = [], ids = []) {
 }
 
 export function enqueueFirst(session, item) {
-  queues.set(session, [item, ...(queues.get(session) || [])]);
+  const q = queues.get(session) || [];
+  const at = item.stuck === 'gone' ? live(q) : 0; // words of a closed terminal stay after the ones that wait for their turn
+  queues.set(session, [...q.slice(0, at), item, ...q.slice(at)]);
   keep(session);
   ring(session);
   start();
@@ -108,8 +114,13 @@ export const unqueue = (session, id) => Boolean(takeQueued(session, id));
 /** Words marked not delivered go again (the person's «Send again»): the mark and the tries are forgotten, and they wait
     for Claude's field as new words do. False — no such words wait. */
 export function sendAgain(session, id) {
-  const item = (queues.get(session) || []).find((x) => x.id === id);
+  const q = queues.get(session) || [];
+  const item = q.find((x) => x.id === id);
   if (!item) return false;
+  if (item.stuck === 'gone') { // they go to the Claude of now, after what already waits for it
+    q.splice(q.indexOf(item), 1);
+    q.splice(live(q), 0, item);
+  }
   delete item.stuck; delete item.tries; delete item.noBoxSince;
   keep(session);
   ring(session);
@@ -118,6 +129,16 @@ export function sendAgain(session, id) {
 }
 
 const goneNow = (session) => typing(session, () => deps.gone(session));
+
+/** The terminal is gone: its words are the person's to send again or to take back. */
+function strand(session, q) {
+  for (const it of q) { it.stuck = 'gone'; delete it.tries; delete it.noBoxSince; }
+  idleSince.delete(session);
+  stuckLook.delete(session);
+  keep(session);
+  ring(session);
+  logError('server', 'chat', 'the terminal of Claude closed with words waiting for it — kept in its chat as not delivered', q.map((x) => x.text.slice(0, 200)).join('\n'));
+}
 
 let ticking = false; // a look at tmux can take longer than a tick: the next one waits for it, not beside it
 /** One look at every session with words waiting: the first of them goes to a Claude idle long enough. */
@@ -129,11 +150,12 @@ export async function queueTick(now = Date.now()) {
 async function lookOnce(now) {
   for (const [session, q] of [...queues]) {
     if (!q.length) { queues.delete(session); keep(session); continue; }
-    // words said not delivered wait for the person — only a terminal that is no more takes them, as it takes any queue
+    if (q[0].stuck === 'gone') continue; // and so are all after it: they wait for the person
+    // words said not delivered wait for the person too — with a terminal that is no more, the ones behind them as well
     if (q[0].stuck) {
       if (now - (stuckLook.get(session) || 0) < STUCK_LOOK_MS) continue;
       stuckLook.set(session, now);
-      if (await goneNow(session)) { queues.delete(session); idleSince.delete(session); stuckLook.delete(session); keep(session); ring(session); }
+      if ((await goneNow(session)) && queues.get(session) === q && q.length) strand(session, q);
       continue;
     }
     const [first] = q;
@@ -143,10 +165,7 @@ async function lookOnce(now) {
     // place and dropped the rest with the list
     if (queues.get(session) !== q || q[0] !== first) continue;
     if (why === 'gone' && (await goneNow(session))) {
-      queues.delete(session);
-      idleSince.delete(session);
-      keep(session);
-      ring(session);
+      if (queues.get(session) === q && q.length) strand(session, q);
       continue;
     }
     // a Claude at work shows its field again: the wait for the field counts only no-box looks one after another
@@ -214,7 +233,7 @@ async function lookOnce(now) {
     }
     ring(session);
   }
-  if (!queues.size) stop();
+  if (![...queues.values()].some((q) => q[0]?.stuck !== 'gone')) stop(); // nothing goes by itself until the person acts
 }
 
 function start() {

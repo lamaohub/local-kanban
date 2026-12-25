@@ -118,6 +118,26 @@ test('a key of the person\'s between the look and ↵ moves nothing to «No, exi
   assert.deepEqual(t.chosen(), ['Yes, I trust this folder'], 'the board\'s ↵ went on «No, exit»');
 });
 
+test('the terminal of the card says the trust question stands, and stops saying it once answered', { skip: !TMUX }, async () => {
+  const { db } = await import('../src/db.js');
+  const Fastify = (await import('fastify')).default;
+  const app = Fastify();
+  await app.register((await import('../src/routes/terminal.js')).default);
+  const t = await start('new');
+  db.prepare("INSERT INTO projects (id, slug, prefix, name) VALUES (1, 'tr', 'TR', 'Trust')").run();
+  db.prepare("INSERT INTO tasks (id, project_id, task_no, title, status) VALUES (1, 1, 1, 'T', 'prep')").run();
+  db.prepare('INSERT INTO task_sessions (task_id, session_id) VALUES (1, ?)').run(t.sid);
+  db.prepare('INSERT INTO board_sessions (session_id) VALUES (?)').run(t.sid);
+  const look = async () => (await app.inject('/api/tasks/TR-1/terminal')).json();
+  try {
+    const asked = await look();
+    assert.equal(asked.session, t.sid, JSON.stringify(asked));
+    assert.equal(asked.trust, true);
+    assert.equal(await phantom.answerTrust(t.sid, { waitMs: 10000 }), 'trusted');
+    assert.equal((await look()).trust, undefined);
+  } finally { await app.close(); }
+});
+
 test('both ways the board starts a terminal answer the trust question of a folder not trusted yet', () => {
   const src = readFileSync(new URL('../src/routes/system.js', import.meta.url), 'utf8');
   assert.equal(src.match(/if \(!trusted\) trustLater\(sid\);/g)?.length, 2, 'a start of the board leaves the trust question to the person');

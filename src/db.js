@@ -123,6 +123,7 @@ const MIGRATIONS = [
     if (!cols.includes('mcp')) db.exec('ALTER TABLE launch_profiles ADD COLUMN mcp TEXT');
     if (!cols.includes('plugins_off')) db.exec("ALTER TABLE launch_profiles ADD COLUMN plugins_off TEXT NOT NULL DEFAULT '[]'");
   } },
+  { v: 22, name: 'task-create-keys', up: () => {} },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.at(-1).v;
 

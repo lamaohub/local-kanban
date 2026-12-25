@@ -10,6 +10,7 @@ import { loadLaunchOptions, refresh, repaintUsage, todoPromptText } from './sse.
 import { typeset } from './typeset.js';
 import { refusalLine } from './unsaved.js';
 import { sessionStore } from './store.js';
+import { saveSyncTarget } from './sync-target.js';
 
 // each language by its own name — the only non-English word of the module, kept in one place
 const LANG_NAMES = { ru: 'Русский', en: 'English' };
@@ -336,7 +337,7 @@ export function openOnboarding({ updated = state.projects.length > 0 } = {}) {
       const repo = $('onb-repo').value.trim();
       if (was?.configured && (was.source === 'env' || (owner === (was.owner || '') && repo === (was.repo || '')))) { next('sync'); return; }
       try {
-        await api('POST', '/api/sync/config', { owner, repo });
+        if (!await saveSyncTarget(owner, repo)) return;
         next('sync');
       } catch (e) { err(refusalLine('Sync is not on', e, tr)); }
     };

@@ -5,10 +5,11 @@ import { statSync, readdirSync, createReadStream, createWriteStream, existsSync,
 import { join, dirname, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { db, DATA_DIR, kvGet, kvSet, ghOwner, ghRepo, syncConfigured, enqueue, logError, clearErrors, uiLang, SYNC_MAX_ATTEMPTS } from '../db.js';
+import { db, DATA_DIR, kvGet, kvSet, ghOwner, ghRepo, syncConfigured, logError, clearErrors, uiLang, SYNC_MAX_ATTEMPTS } from '../db.js';
 import { emit } from '../bus.js';
 import { textProblem } from '../query-params.js';
-import { ghState, kick, syncPaused } from '../sync/worker.js';
+import { betweenOps, ghState, kick, syncPaused } from '../sync/worker.js';
+import { backfillIssues, movedTarget, rememberTarget, targetOther, targetRenamed } from '../sync/target.js';
 import { LABELS, MANAGED_LABELS, gh as ghCli } from '../sync/github.js';
 import { listBackups, backupNow, backupPath, backupState, ATTACH_MIRROR } from '../backup.js';
 import { inspectBackup, startPreview, stopPreview, currentPreview, UPLOAD_PREFIX } from '../restore.js';
@@ -264,7 +265,7 @@ export default async function systemRoutes(app) {
     };
   });
 
-  app.post('/api/sync/config', (req, reply) => {
+  app.post('/api/sync/config', async (req, reply) => {
     const odd = textProblem(req.body, ['owner', 'repo']);
     if (odd) return reply.code(400).send(odd);
     const owner = String(req.body?.owner ?? '').trim();
@@ -279,18 +280,36 @@ export default async function systemRoutes(app) {
         return reply.code(400).send({ error: 'repo: expected owner/name' });
       }
     }
-    const wasOn = syncConfigured();
-    kvSet('gh.owner', owner);
-    kvSet('gh.repo', repo);
-    let backfilled = 0;
-    if (!wasOn && syncConfigured()) {
-      const rows = db.prepare(`${TASK_SELECT} WHERE t.gh_issue_number IS NULL AND t.status NOT IN ('done','cancelled')`).all();
-      for (const t of rows) enqueue('create_issue', t.id, snapshot(t));
-      backfilled = rows.length;
+    const target = req.body?.target;
+    if (target !== undefined && target !== 'renamed' && target !== 'other') return reply.code(400).send({ error: 'target: renamed or other' });
+    // between two operations of the queue: one going on writes the number it got from the old place
+    const done = await betweenOps(() => {
+      const from = { owner: ghOwner(), repo: ghRepo() };
+      const to = { owner: ghOwnerEnv() || owner, repo: ghRepoEnv() || repo };
+      const moved = movedTarget(from, to);
+      if (moved && !target) return { asks: moved, to };
+      let backfilled = 0;
+      db.transaction(() => {
+        const wasOn = syncConfigured();
+        rememberTarget(from);
+        kvSet('gh.owner', owner);
+        kvSet('gh.repo', repo);
+        if (moved) { if (target === 'other') targetOther(moved); else targetRenamed(moved, to); }
+        if (syncConfigured() && (!wasOn || (moved && target === 'other'))) {
+          backfilled = backfillIssues(db.prepare(TASK_SELECT).all(), snapshot, { boards: Boolean(moved?.owner) && target === 'other' });
+        }
+      })();
+      return { moved, backfilled };
+    });
+    if (done.asks) {
+      const { from, issues_n, boards_n } = done.asks;
+      return reply.code(409).send({ error: `the issues of ${issues_n} tasks and ${boards_n} project boards belong to the old place — say whether it was renamed or this is another one (target: renamed | other)`,
+        reason: 'target-changed', issues_n, boards_n, from, to: done.to });
     }
     if (syncConfigured()) kick();
     emit('sync.status', { configured: syncConfigured() });
-    return { configured: syncConfigured(), owner: ghOwner(), repo: ghRepo(), backfilled };
+    if (done.moved) emit('sync.moved', { target }); // the issues of the tasks on screen are others now: the page reads the board again
+    return { configured: syncConfigured(), owner: ghOwner(), repo: ghRepo(), backfilled: done.backfilled };
   });
 
   app.post('/api/sync/retry', () => {

@@ -713,7 +713,7 @@ export async function launchInClaude({ text, project, keys, btn, again = false, 
     try {
       const r = await api('POST', '/api/launch', { mode, text, project: project || undefined, keys: keys?.length ? keys : undefined, model, permission: getSetting('permission'), effort }, { quiet: true });
       flashButton(btn, true);
-      openTerminalOf(r.keys?.[0], r);
+      openTerminalOf(r.keys?.[0]);
       return;
     } catch (e) {
       const why = e.body?.reason;

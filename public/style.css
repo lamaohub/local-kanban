@@ -1236,7 +1236,7 @@ html[data-design="v3"] .drawer.drawer-full { padding-inline: max(18px, calc((100
 }
 .modal-input:focus { border-color: var(--accent); }
 .modal-err { font-size: 12px; color: var(--danger); }
-.modal-actions { display: flex; gap: 8px; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .modal.wiz { width: 460px; max-width: calc(100vw - 32px); }
 .wiz-body { display: flex; flex-direction: column; gap: 7px; max-height: calc(100vh - 170px); overflow-y: auto; }

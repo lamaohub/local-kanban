@@ -22,6 +22,7 @@ import { typeset } from './typeset.js';
 import { installView } from './app-install-rules.js';
 import { guestBackupsHTML, guestHere, renderShareSection, sharedNow } from './share.js';
 import { localStore } from './store.js';
+import { saveSyncTarget } from './sync-target.js';
 import { applyAutomations, automations } from './automations.js';
 import { PHONE_DEFAULTS, onPhone } from './phone-rules.js';
 import { CALL_VOICES, hearingState, installHearing, previewVoice, testCall } from './call.js';
@@ -809,8 +810,12 @@ async function renderSection(sec) {
     $('sync-pause').onchange = async (e) => { try { await api('POST', '/api/sync/pause', { paused: e.target.checked }); } catch {  } if ($('set-sync')) renderSection('sync'); };
     $('set-sync-retry').onclick = async () => { try { await api('POST', '/api/sync/retry'); } catch {  } if ($('set-sync')) renderSection('sync'); };
     $('sync-cfg-save').onclick = async () => {
-      try { await api('POST', '/api/sync/config', { owner: $('sync-owner').value, repo: $('sync-repo').value }); }
+      const save = $('sync-cfg-save');
+      if (save.disabled) return;
+      save.disabled = true; // the board ends the operation of the queue it is at first
+      try { if (!await saveSyncTarget($('sync-owner').value, $('sync-repo').value)) return; }
       catch (e) { const hint = $('sync-cfg-hint'); if (hint) hint.textContent = refusalLine('did not save', e, tr); return; }
+      finally { save.disabled = false; }
       if ($('set-sync')) renderSection('sync');
     };
   } else if (sec === 'errors') {

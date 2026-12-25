@@ -10,6 +10,14 @@ export function syncPaused() {
 export const ghState = { available: null, lastCheck: 0 };
 
 let draining = false;
+let held = 0;
+export async function betweenOps(fn) {
+  held++;
+  try {
+    while (draining) await new Promise((r) => { setTimeout(r, 50); });
+    return await fn();
+  } finally { held--; }
+}
 
 async function checkGh() {
   const ttl = ghState.available ? 600000 : 60000;
@@ -46,6 +54,11 @@ export async function processOp(row, api = github) {
       enqueue('create_issue', row.task_id, { ...data, task_id: row.task_id });
     }
     throw new Error('the issue does not exist yet — waiting for create_issue');
+  }
+
+  if (task && data.gh_issue_number && !data.gh_item_id && ['set_status', 'close_issue', 'reopen_issue'].includes(row.op)
+    && !db.prepare("SELECT 1 FROM sync_queue WHERE task_id = ? AND op = 'create_issue'").get(row.task_id)) {
+    enqueue('create_issue', row.task_id, { ...data, task_id: row.task_id });
   }
 
   switch (row.op) {
@@ -91,7 +104,7 @@ export async function processOp(row, api = github) {
 }
 
 export async function drain({ handler = processOp } = {}) {
-  if (draining) return;
+  if (draining || held) return;
   if (!syncConfigured()) return;
   if (syncPaused()) return;
   draining = true;
@@ -118,6 +131,7 @@ export async function drain({ handler = processOp } = {}) {
     // projects go on, a single broken task never stalls the whole queue.
     const halted = new Set();
     for (const row of rows) {
+      if (held) break;
       if (row.task_id && row.op !== 'create_issue' && halted.has(row.task_id)) continue;
       try {
         await handler(row);

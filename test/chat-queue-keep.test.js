@@ -45,10 +45,49 @@ test('the words waiting for Claude outlive a restart of the board, in their orde
   assert.deepEqual(queue.queued(S1).map((w) => w.text), ['second words', 'after the restart']);
   assert.deepEqual(queue.queued(S2), []);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM chat_queue WHERE session_id = ?').get(S1).n, queue.queued(S1).length);
-  // a terminal gone takes its words with it, from the base too
   queue.setQueueDeps({ timer: false, atPrompt: async () => 'gone', gone: async () => true });
   await queue.queueTick(100_000);
+  const left = [['second words', 'gone'], ['after the restart', 'gone']];
+  assert.deepEqual(queue.queued(S1).map((w) => [w.text, w.stuck]), left);
+  db.prepare("INSERT INTO projects (id, slug, prefix, name) VALUES (1, 'demo', 'DM', 'Demo')").run();
+  db.prepare("INSERT INTO tasks (id, project_id, task_no, title, status) VALUES (7, 1, 7, 'T', 'doing')").run();
+  queue.clearQueues({ memory: true });
+  queue.loadQueues();
+  assert.deepEqual(queue.queued(S1).map((w) => [w.text, w.stuck]), left, 'the words of a closed terminal did not outlive a restart');
+  // with their task deleted there is nobody to send them again
+  db.prepare('DELETE FROM tasks WHERE id = 7').run();
+  queue.clearQueues({ memory: true });
+  assert.equal(queue.loadQueues(), 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM chat_queue').get().n, 0);
+});
+
+test('words of a closed terminal hold up nothing said to the Claude after it, and go when the person says so', async () => {
+  queue.clearQueues();
+  const typed = [];
+  let there = false;
+  let looks = 0;
+  queue.setQueueDeps({ timer: false, atPrompt: async () => { looks++; return there ? 'idle' : 'gone'; }, gone: async () => !there, task: (id) => ({ id, key: `T-${id}` }),
+    say: async (t, session, o) => { typed.push(o.text); return { ok: true }; } });
+  let now = 1_000_000;
+  const idle = async () => { await queue.queueTick(now += 10_000); await queue.queueTick(now += 10_000); };
+  const old = [queue.enqueue(S1, 7, 'old one'), queue.enqueue(S1, 7, 'old two')];
+  await idle();
+  assert.deepEqual(queue.queued(S1).map((w) => w.stuck), ['gone', 'gone']);
+  assert.equal(looks, 1, 'the board goes on asking tmux about words that wait for the person');
+  there = true; // «Continue»
+  await idle();
+  assert.deepEqual(typed, [], 'words of the closed terminal went by themselves');
+  queue.enqueue(S1, 7, 'new');
+  assert.deepEqual(queue.queued(S1).map((w) => w.text), ['new', 'old one', 'old two']);
+  assert.equal(queue.sendAgain(S1, old[1].id), true);
+  await idle();
+  await idle();
+  await idle();
+  assert.deepEqual(typed, ['new', 'old two']);
+  assert.deepEqual(queue.queued(S1).map((w) => [w.text, w.stuck]), [['old one', 'gone']]);
+  assert.equal(queue.takeQueued(S1, old[0].id).text, 'old one');
+  assert.deepEqual(queue.queued(S1), []);
+  queue.clearQueues();
 });
 
 test('words waiting for the field, and words marked not delivered, keep their state across a restart; «again» and «take back» keep the base in step', async () => {

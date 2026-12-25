@@ -422,7 +422,7 @@ function dropTyped(id) {
 for (const r of db.prepare('SELECT * FROM typed_backs').all()) {
   typedBack.set(r.task_id, { sid: r.session_id, event: r.event_id, at: r.at_ms, seconds: r.seconds, truncated: r.truncated, print: Promise.resolve(r.printed ? r.print : null) });
 }
-const COMMENT_KEY_MAX = 64;
+const CLIENT_KEY_MAX = 64;
 const WORK_IN = new Set(['prep', 'doing', 'deploy']); // a move into one of these from elsewhere is taking a task into work
 let SETTLE_MS = 5 * 60 * 1000;
 /** Tests: how long typed words wait for the session's next task. */
@@ -760,16 +760,26 @@ export default async function taskRoutes(app) {
 
   /* One transaction for the task, its number and its place in the sync queue: a write that failed between them (a full
      disk) answered 500 with the task already made — pressed again, it stood on the board twice, the first never mirrored. */
-  const insertTask = db.transaction((projectId, { title, description, priority, status, labels, pos }) => {
+  const insertTask = db.transaction((projectId, { title, description, priority, status, labels, pos, clientKey }) => {
     const r = db.prepare('INSERT INTO tasks (project_id, task_no, title, description, priority, status, labels, position) VALUES (?,?,?,?,?,?,?,?)')
       .run(projectId, nextTaskNo(projectId), title, description, priority, status, labels, pos);
     const t = resolveTask(String(r.lastInsertRowid));
+    if (clientKey) db.prepare('INSERT INTO task_create_keys (client_key, task_id) VALUES (?, ?)').run(clientKey, t.id);
     enqueue('create_issue', t.id, snapshot(t));
     return t;
   });
 
   app.post('/api/tasks', (req, reply) => {
-    const { project, priority = 0, status = 'backlog', labels = [] } = req.body || {};
+    const { project, priority = 0, status = 'backlog', labels = [], client_key: clientKey } = req.body || {};
+    if (clientKey !== undefined && (typeof clientKey !== 'string' || !clientKey || clientKey.length > CLIENT_KEY_MAX)) {
+      return reply.code(400).send({ error: `client_key must be a string of up to ${CLIENT_KEY_MAX} characters` });
+    }
+    // check of a project would be refused by itself. `repeated` tells the sender its words of now were not written
+    const made = clientKey && db.prepare('SELECT task_id FROM task_create_keys WHERE client_key = ?').get(clientKey);
+    if (made) {
+      const t = resolveTask(String(made.task_id));
+      return reply.code(200).send({ ...t, labels: JSON.parse(t.labels || '[]'), repeated: true });
+    }
     if (!project) return reply.code(400).send({ error: 'project required' });
     if (typeof project !== 'string') return reply.code(400).send({ error: 'project: the slug or the prefix of a project' });
     for (const f of ['title', 'description']) { const e = badText(req.body[f], f); if (e) return reply.code(400).send({ error: e }); }
@@ -791,7 +801,7 @@ export default async function taskRoutes(app) {
       if (open) return reply.code(409).send({ error: `${open.key} is already checking this project`, reason: 'check-open', key: open.key });
     }
     const pos = nextPosition(p.id, status);
-    const t = insertTask(p.id, { title, description, priority, status, labels: JSON.stringify(labelsArr), pos });
+    const t = insertTask(p.id, { title, description, priority, status, labels: JSON.stringify(labelsArr), pos, clientKey });
     kick();
     emit('task.created', listShape({ ...t, comments_n: 0 }));
     return reply.code(201).send({ ...t, labels: JSON.parse(t.labels) });
@@ -959,8 +969,8 @@ export default async function taskRoutes(app) {
     const badBody = badText(body, 'body');
     if (badBody) return reply.code(400).send({ error: badBody });
     if (!body || !String(body).trim()) return reply.code(400).send({ error: 'body required' });
-    if (clientKey !== undefined && (typeof clientKey !== 'string' || !clientKey || clientKey.length > COMMENT_KEY_MAX)) {
-      return reply.code(400).send({ error: `client_key must be a string of up to ${COMMENT_KEY_MAX} characters` });
+    if (clientKey !== undefined && (typeof clientKey !== 'string' || !clientKey || clientKey.length > CLIENT_KEY_MAX)) {
+      return reply.code(400).send({ error: `client_key must be a string of up to ${CLIENT_KEY_MAX} characters` });
     }
     const sent = clientKey && db.prepare('SELECT * FROM task_comments WHERE task_id = ? AND client_key = ?').get(t.id, clientKey);
     if (sent) return reply.code(200).send({ ...sent, ...typedWarned(t, requestSession(req)) });

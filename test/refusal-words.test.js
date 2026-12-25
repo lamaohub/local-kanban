@@ -207,7 +207,6 @@ function card({ open = 'VV-1' } = {}) {
     termSoon: (ms) => { calls.soon.push(ms); },
     renderAttachments: () => { calls.attachments++; },
     renderComments: () => { calls.comments++; },
-    termUntrusted: new Set(),
     els: {},
     $: (id) => { if (!box.els[id]) box.els[id] = { value: '', disabled: false }; return box.els[id]; },
     commentDrafts: new Map(), autoGrow: () => {}, renderLaunchButtons: () => {}, forgetUnsent: () => {}, canRetry: () => false,

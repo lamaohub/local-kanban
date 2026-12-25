@@ -179,10 +179,9 @@ test('queued words go once Claude has waited at its prompt for two seconds — o
     now = 'gone';
     await queue.queueTick(30000);
     assert.deepEqual(queue.queued(SID).map((q) => q.text), ['fourth'], 'a slow tmux took the queue of a live Claude');
-    // a Claude that is gone takes its queue with it
     paneGone = true;
     await queue.queueTick(31000);
-    assert.deepEqual(queue.queued(SID), []);
+    assert.deepEqual(queue.queued(SID).map((q) => [q.text, q.stuck]), [['fourth', 'gone']]);
     assert.equal(said.length, 2);
   } finally {
     queue.setQueueDeps(null);

@@ -52,6 +52,10 @@ class El {
       if (this.btnsOf !== this.html) { this.btnsOf = this.html; this.btns = {}; }
       return (this.btns[sel] ||= [...this.html.matchAll(new RegExp(`data-${btn[1]}="([^"]+)"`, 'g'))].map((m) => Object.assign(new El('btn'), { dataset: { [btn[1]]: m[1] } })));
     }
+    if (sel === '.chat-run-pic') {
+      if (this.picsOf !== this.html) { this.picsOf = this.html; this.pics = [...this.html.matchAll(/class="chat-run-pic" data-pic="([^"]+)"/g)].map((m) => Object.assign(new El('img'), { dataset: { pic: m[1] }, remove() { this.gone = true; } })); }
+      return this.pics;
+    }
     if (sel === '.chat-thumb img') return [...this.html.matchAll(/<img src="([^"]*)"/g)].map((m) => Object.assign(new El('img'), { src: m[1] }));
     return sel === '[data-fold]' ? this.folds : sel === '.chat-unfold' ? this.bodies : [];
   }
@@ -241,6 +245,34 @@ test('words marked not delivered say so, and go again or back into the field', a
   assert.equal(p.form.kids.textarea.value, 'typed meanwhile\nthe lost words', 'the words did not come back into the field, after what was typed');
   await c.flight;
   assert.doesNotMatch(p.queue.innerHTML, /the lost words/);
+  c.destroy();
+});
+
+test('words whose terminal closed say so, and one press continues Claude and sends them again', async () => {
+  const gone = { id: 'q7', text: 'the lost words', at: '2026-10-22T10:20:00.000Z', stuck: 'gone' };
+  const calls = [];
+  let up = false;
+  let goes = false;
+  const api = async (method, url) => {
+    if (method === 'POST') { calls.push(url); return { ok: true }; }
+    return structuredClone({ ...answer, ...(up ? { send: true, state: 'idle' } : { send: false, state: null, ended: { exit: null, lost: true } }), queue: [gone], v: `v${calls.length}${up}` });
+  };
+  const mountChat = chatModule(api, { resumeOnBoard: async (o) => { assert.ok(!o.btn.disabled, 'a disabled button starts nothing (resumeOnBoard)'); calls.push(`resume ${o.key} ${o.session}`); up = goes; return goes; },
+    document: { hidden: false, addEventListener: () => {}, createElement: () => new El('button') } });
+  const p = page();
+  p.note.append = () => {};
+  const c = mountChat(p.box, { key: 'CH-1' });
+  await c.flight;
+  assert.match(p.queue.innerHTML, /the terminal closed before these words went: 1[\s\S]*not delivered[\s\S]*data-again="q7"[\s\S]*data-back="q7"/);
+  assert.doesNotMatch(p.queue.innerHTML, /waits until Claude is free/);
+  await p.queue.querySelectorAll('[data-again]')[0].onclick();
+  assert.deepEqual(calls, [`resume CH-1 ${answer.session}`], 'the words were sent to a Claude that did not come back');
+  goes = true;
+  await p.queue.querySelectorAll('[data-again]')[0].onclick();
+  await c.flight;
+  assert.deepEqual(calls.slice(2), ['/api/tasks/CH-1/chat/queue/q7/again']);
+  await p.queue.querySelectorAll('[data-again]')[0].onclick();
+  assert.equal(calls.filter((x) => x.startsWith('resume')).length, 2, 'a Claude that is there was continued again');
   c.destroy();
 });
 
@@ -631,17 +663,17 @@ test('two refused messages come back to the field in the order they were sent, w
 });
 
 // Claude whose chat is on the screen
-test('words and «Stop» of a chat name the session it shows', async () => {
+test('words and «Stop» of a chat name the session it shows', async (t) => {
   const sent = [];
   const busy = { ...answer, send: true, state: 'busy' };
   const p = page();
   const c = chatModule(async (method, url, body) => { if (method === 'POST') { sent.push([url, body]); return { sent: true }; } return structuredClone(busy); })(p.box, { key: 'CH-2' });
+  t.after(() => c.destroy()); // a failed check left the chat alive, and the file hung instead of going red
   await c.flight;
   p.form.kids.textarea.value = 'for this one';
   await p.form.kids['.chat-send'].onclick();
   await p.form.kids['.chat-stop'].onclick();
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['/api/tasks/CH-2/chat', { text: 'for this one', session: SID }], ['/api/tasks/CH-2/chat/stop', { session: SID }]]);
-  c.destroy();
 });
 
 // one's own presses the number of «Type something.» first, then types the words with Enter. Breaking either left the
@@ -840,4 +872,25 @@ test('the chat of another board\'s terminal says so under the chat, with its por
   assert.ok(!r.note.classList.contains('hidden'));
   assert.ok(r.form.classList.contains('hidden'), 'the field of another board\'s Claude is offered');
   r.c.destroy();
+});
+
+// with the next redraw, which would ask for it again
+test('a picture the board could not give leaves the chat, and the next redraw does not bring it back', async (t) => {
+  const read = (id) => ({ kind: 'tool', tool: 'Read', text: `/tmp/${id}.png`, pic: id, ms: 10, error: false });
+  const chat = (v, more = []) => ({ ...answer, v, turns: [{ ...turns[0], open: true, items: [read('toolu_gone'), { kind: 'text', text: 'Seen.' }, read('toolu_here'), { kind: 'text', text: 'Done.' }, ...more] }] });
+  let data = chat('v1');
+  const p = page();
+  const c = chatModule(async () => structuredClone(data))(p.box, { key: 'CH-1' });
+  t.after(() => c.destroy());
+  await c.flight;
+  const pics = () => p.log.querySelectorAll('.chat-run-pic');
+  assert.deepEqual(pics().map((i) => i.dataset.pic), ['toolu_gone', 'toolu_here']);
+  const [gone] = pics();
+  gone.onerror();
+  assert.ok(gone.gone, 'the broken frame stays');
+  data = chat('v2', [{ kind: 'text', text: 'More.' }]);
+  c.stale = true; c.show(true);
+  await c.flight;
+  assert.match(p.log.html, /More\./, 'the chat was not drawn anew');
+  assert.deepEqual(pics().map((i) => i.dataset.pic), ['toolu_here'], 'the redraw asks for the lost picture again');
 });

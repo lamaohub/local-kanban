@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { canRetry, refusalLine } from '../public/js/unsaved.js';
+import { canRetry, changedFields, createCommentKeys, refusalLine } from '../public/js/unsaved.js';
 
 const src = readFileSync(new URL('../public/js/drawer.js', import.meta.url), 'utf8');
 const take = (head) => {
@@ -46,7 +46,7 @@ function form({ labels = [], status = 'todo' } = {}) {
       return t;
     },
     queueCreate: () => {}, dropUnsaved: () => {}, setDrawerId: () => {}, renderComments: () => {}, renderChecklist: () => {},
-    canRetry, refusalLine, tr: (s) => s,
+    createCommentKeys, changedFields, canRetry, refusalLine, tr: (s) => s,
     uploadAttachment: async () => {}, clearPending: () => {}, unsentOf: () => [], setScrollToNewCardId: () => {}, refresh: async () => {},
     fieldsSnapshot: (t) => ({ title: t.title, description: t.description, priority: t.priority, labels: [...t.labels], status: t.status }),
     selVal: (id) => (id === 'd-status' ? box.formStatus : undefined),
@@ -62,7 +62,7 @@ function form({ labels = [], status = 'todo' } = {}) {
     `var drawerLabels = ${JSON.stringify(labels)};`,
     'var termKey = null; var termInfo = null;',
     'var drawerShown = () => true;',
-    line('const unsentCreates = '), line('const leftForms = '),
+    line('const formKeys = '), line('const unsentCreates = '), line('const leftForms = '),
     line('let drawerTask = ').replace(/^let /, 'var '),
     take('function renderLaunchButtons('),
     take('function createRefusedText('),

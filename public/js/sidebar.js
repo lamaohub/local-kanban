@@ -706,7 +706,7 @@ export async function checkPath(path) {
     setState('wiz-path-state', `${tr('the folder is there')} · ${r.dirs.length} ${plural(r.dirs.length, 'subfolder', 'subfolders')}`, 'ok');
     return true;
   } catch (e) {
-    const said = { 404: tr('no such folder on this computer'),
+    const said = e.body?.reason !== 'guest' && { 404: tr('no such folder on this computer'),
       400: tr('this path is not a folder'),
       403: tr('the folder is there, but the board cannot read it — check its permissions') }[e.status];
     setState('wiz-path-state', said || refusalLine('could not check the folder', e, tr), 'bad');
@@ -745,7 +745,9 @@ export async function openFolderPicker() {
     const r = await api('POST', '/api/fs/pick', null, { quiet: true });
     if (r?.path) { input.value = r.path; box.classList.add('hidden'); return; }
     if (r?.cancelled) return;
-  } catch {  }
+  } catch (e) {
+    if (e.body?.reason === 'guest') { setState('wiz-path-state', refusalLine('could not check the folder', e, tr), 'bad'); return; }
+  }
   await renderFolderBrowser(input.value.trim() || undefined);
 }
 
@@ -931,7 +933,7 @@ function openProjectWizard() {
           const p = $('wiz-path').value.trim();
           if (!p) throw new Error(tr('give the folder path'));
           try { await api('GET', `/api/fs?path=${encodeURIComponent(p)}`, null, { quiet: true }); }
-          catch { throw new Error(`${tr('no such folder on this computer')}: ${p}`); }
+          catch (e) { throw new Error(e.body?.reason === 'guest' ? refusalLine('could not check the folder', e, tr) : `${tr('no such folder on this computer')}: ${p}`); }
           body.path = p;
         } else if (mode === '__clone__') {
           const url = $('wiz-git').value.trim();

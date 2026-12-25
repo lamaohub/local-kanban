@@ -4,7 +4,7 @@ import { $, api, esc, ic, LABEL_COLORS, LABEL_SELECTABLE, popoverPlacement, PRI_
 import { openDrawer, openLightbox, uploadAttachment } from './drawer.js';
 import { loadProjects } from './sidebar.js';
 import { autoGrow, refresh, titleOr } from './sse.js';
-import { IMAGES_ONLY, errorLine, imageTooLarge, picturesIn, refusalLine } from './unsaved.js';
+import { IMAGES_ONLY, createCommentKeys, errorLine, imageTooLarge, picturesIn, refusalLine } from './unsaved.js';
 import { localStore } from './store.js';
 
 const CHAOS_IC = {
@@ -225,6 +225,7 @@ async function renderChaosRecent(force = false) {
   box.querySelectorAll('.chaos-nc-row').forEach((el) => { el.onclick = () => openDrawer(el.dataset.key); });
 }
 
+const newKeys = createCommentKeys();
 async function chaosCreate() {
   // the keys called this straight
   if ($('chaos-create').disabled) return;
@@ -239,7 +240,9 @@ async function chaosCreate() {
   $('chaos-create').disabled = true;
   const typed = input.value;
   try {
-    const t = await api('POST', '/api/tasks', body);
+    const sent = JSON.stringify(body);
+    const t = await api('POST', '/api/tasks', { ...body, client_key: newKeys.of('new', sent) });
+    newKeys.done('new', sent);
     // A picture cut off on its way waits on the card of the task («not sent · retry»), as from the form «+»
     const pics = [...chaosPending];
     for (const p of pics) { await uploadAttachment(p.blob, t.key, { keep: true }); URL.revokeObjectURL(p.url); }

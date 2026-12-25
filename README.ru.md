@@ -334,6 +334,7 @@ npm run update   # git pull + npm install + pm2 restart (если примени
 | `KB_DATA_DIR` | `./data` | папка данных (SQLite, вложения, бэкапы) |
 | `KB_LOCAL_ROOT` | `~/claude-projects` | корень локальных проектов-папок |
 | `KB_URL` | `http://127.0.0.1:3100` | адрес доски для CLI `kb` |
+| `KB_TIMEOUT_MS` | `60000` | сколько `kb` и `kb-mcp` ждут ответа доски |
 | `KB_GH_OWNER` / `KB_GH_REPO` | — | цель GitHub-синка; пусто = синк выключен (можно задать и в Настройках) |
 | `KB_PANEL_URL` | — | свой HTTP-источник статусов сервисов; пусто = локальный `pm2 jlist` |
 | `KB_PANEL_INFO` | — | опциональный info.json внешней панели для синка категорий |

@@ -349,9 +349,19 @@ test('words waiting for a killed Claude live through «Continue»', { skip }, as
     await looks;
     assert.equal(go.json().resumed, true, go.body);
     assert.deepEqual(queue.queued(sid).map((x) => x.text), ['the words that waited']);
-    // closed for good, the terminal still takes them along
+    assert.equal(queue.queued(sid)[0].stuck, undefined);
     await phantom.phantomStop(sid);
     await queue.queueTick();
-    assert.deepEqual(queue.queued(sid), []);
+    const [kept] = queue.queued(sid);
+    assert.deepEqual([kept.text, kept.stuck], ['the words that waited', 'gone']);
+    const again = () => app.inject({ method: 'POST', url: `/api/tasks/RES-88/chat/queue/${kept.id}/again` });
+    const early = await again();
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().reason, 'gone');
+    assert.equal(queue.queued(sid)[0].stuck, 'gone', 'refused, the words lost their mark');
+    assert.equal((await post({ mode: 'board', project: 'res', keys: ['RES-88'], resume: sid })).json().resumed, true);
+    const sent = await again();
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.equal(queue.queued(sid)[0].stuck, undefined);
   } finally { queue.setQueueDeps(null); queue.clearQueues(); }
 });

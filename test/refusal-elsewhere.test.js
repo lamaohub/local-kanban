@@ -177,7 +177,7 @@ test('starting a check, Chaos and the project\'s page say a refusal in the board
 
   // Chaos: the new task is not created
   const els = {};
-  const ch = { tr, errorLine, $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; }, selVal: () => 'demo', chaosPending: [], chaosLabel: '', chaosNoclaude: false,
+  const ch = { tr, errorLine, newKeys: createCommentKeys(), $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; }, selVal: () => 'demo', chaosPending: [], chaosLabel: '', chaosNoclaude: false,
     chaosStatus: 'backlog', chaosPriority: 0, failure: null, api: async () => { throw ch.failure; } };
   vm.runInNewContext(takeFrom(read('chaos.js'), 'chaos.js')('async function chaosCreate('), ch);
   ch.$('chaos-input').value = 'a new task';

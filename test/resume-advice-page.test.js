@@ -84,7 +84,7 @@ test('the window leaves the button enabled whatever is picked; «New session» n
 
 // may be named `again`)
 test('every Continue of the page goes through resumeOnBoard and asks the advice', () => {
-  const files = { 'drawer.js': 1, 'chat.js': 1, 'now.js': 1, 'now-terms.js': 1 };
+  const files = { 'drawer.js': 1, 'chat.js': 2,  'now.js': 1, 'now-terms.js': 1 };
   for (const [f, n] of Object.entries(files)) {
     const src = readFileSync(new URL(`../public/js/${f}`, import.meta.url), 'utf8');
     const calls = [...src.matchAll(/resumeOnBoard\(\{([^}]*)\}\)/g)].map((m) => m[1]);

@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS comment_keys_deleted (
   deleted_at  TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (task_id, client_key)
 );
+-- again with the same key, the task already made is answered and no second one appears. Goes with its task. Local-only.
+CREATE TABLE IF NOT EXISTS task_create_keys (
+  client_key  TEXT PRIMARY KEY,
+  task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_task_create_keys_task ON task_create_keys(task_id);
 CREATE TABLE IF NOT EXISTS task_events (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -85,7 +91,6 @@ CREATE TABLE IF NOT EXISTS task_events (
 CREATE INDEX IF NOT EXISTS idx_events_task ON task_events(task_id);
 CREATE INDEX IF NOT EXISTS idx_events_created ON task_events(created_at);
 CREATE INDEX IF NOT EXISTS idx_events_session ON task_events(session_id, id);
-
 CREATE TABLE IF NOT EXISTS task_links (
   task_id        INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
   linked_task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -112,6 +117,7 @@ CREATE TABLE IF NOT EXISTS task_sessions (
   PRIMARY KEY (task_id, session_id)
 );
 CREATE INDEX IF NOT EXISTS idx_task_sessions_session ON task_sessions(session_id);
+
 CREATE TABLE IF NOT EXISTS board_sessions (
   session_id  TEXT PRIMARY KEY,
   launched_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -120,7 +126,6 @@ CREATE TABLE IF NOT EXISTS task_launches (
   event_id  INTEGER PRIMARY KEY REFERENCES task_events(id) ON DELETE CASCADE,
   via       TEXT NOT NULL  -- board | terminal | desktop
 );
-
 CREATE TABLE IF NOT EXISTS typed_moves (
   event_id  INTEGER PRIMARY KEY REFERENCES task_events(id) ON DELETE CASCADE,
   kind      TEXT NOT NULL  -- typed | typed-undone | settled
@@ -143,6 +148,7 @@ CREATE TABLE IF NOT EXISTS task_worktrees (
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   base        TEXT
 );
+
 CREATE TABLE IF NOT EXISTS task_prs (
   task_id     INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   url         TEXT NOT NULL,
@@ -151,7 +157,6 @@ CREATE TABLE IF NOT EXISTS task_prs (
   checked_at  TEXT NOT NULL DEFAULT (datetime('now')),
   head        TEXT
 );
-
 -- launch profile; «Take this one» makes its copy the task's (task_worktrees). Attempt 1 is the task's first copy.
 CREATE TABLE IF NOT EXISTS task_attempts (
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -309,7 +314,6 @@ CREATE TABLE IF NOT EXISTS task_plans (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_task ON task_plans(task_id, version);
-
 CREATE TABLE IF NOT EXISTS epic_batches (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   epic_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

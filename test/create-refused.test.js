@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { canRetry, refusalLine } from '../public/js/unsaved.js';
+import { canRetry, refusalLine, createCommentKeys } from '../public/js/unsaved.js';
 
 const src = readFileSync(new URL('../public/js/drawer.js', import.meta.url), 'utf8');
 const take = (head) => {
@@ -32,7 +32,7 @@ function form(serverSays) {
     $: (id) => { if (!els[id]) els[id] = fakeEl(); return els[id]; },
     state: { drawerKey: null, drawerProject: 'vv', slug: 'vv' },
     tr: (s) => `ru:${s}`,
-    canRetry, refusalLine,
+    canRetry, refusalLine, formKeys: createCommentKeys(),
     server: serverSays,
     api: async (method, path, body) => {
       calls.posts.push(body.title);

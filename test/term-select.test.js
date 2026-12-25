@@ -77,7 +77,7 @@ test('answering Claude lets go of a selection on its screen, so the screen shows
   const pre = { contains: (n) => n === 'inside' };
   const sel = { isCollapsed: false, anchorNode: 'inside', focusNode: 'inside', cleared: 0, removeAllRanges() { this.cleared++; this.isCollapsed = true; } };
   const box = {
-    termKey: 'CK-1', termInfo: { session: 's', dead: false }, termUntrusted: new Set(), termFollow: false, termSeen: 'v',
+    termKey: 'CK-1', termInfo: { session: 's', dead: false }, termFollow: false, termSeen: 'v',
     $: (id) => (id === 'term-screen' ? pre : null), seg: (x) => x, api: async () => ({}), termSoon() {},
     document: { getSelection: () => sel },
   };

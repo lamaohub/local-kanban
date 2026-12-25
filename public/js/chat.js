@@ -382,6 +382,7 @@ const STUCK_WHY = {
   'not-typed': 'the words did not show in Claude\'s input field, three times',
   'not-sent': 'the words stood in Claude\'s input field, but Enter did not send them, three times',
   tmux: 'tmux refused to type them, three times',
+  gone: 'the terminal of Claude closed before they went — a restart of the Mac closes it too',
 };
 const STATE_NOTE = {
   question: 'Claude asks a question — answer it above; messages wait',
@@ -789,11 +790,12 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
        thrown away: they stay here marked «not delivered», with «Send again» and «Back to the field» */
     const rowTools = (q) => (q.stuck
       ? `<span class="chat-q-why" title="${esc(tr(STUCK_WHY[q.stuck] || STUCK_WHY.tmux))}">${esc(tr('not delivered'))}</span>`
-        + `<button type="button" class="chat-now-btn" data-again="${esc(q.id)}" title="${esc(tr('Send again — once Claude is free and its input field shows'))}">${esc(tr('Send again'))}</button>`
+        + `<button type="button" class="chat-now-btn" data-again="${esc(q.id)}" title="${esc(tr(q.stuck === 'gone' && d.ended ? 'Continue Claude in its terminal and send these words again' : 'Send again — once Claude is free and its input field shows'))}">${esc(tr('Send again'))}</button>`
         + `<button type="button" class="chat-now-btn" data-back="${esc(q.id)}" title="${esc(tr('Take the words out of the queue and put them back into the field'))}">${esc(tr('Back to the field'))}</button>`
       : `<button type="button" class="chat-now-btn" data-now="${esc(q.id)}" title="${esc(tr('Send now — Claude takes it into the turn going on'))}">${esc(tr('Now'))}</button>`
         + `<button type="button" class="chat-unq" data-q="${esc(q.id)}" title="${esc(tr('Take it back'))}" aria-label="${esc(tr('Take it back'))}">✕</button>`);
-    queueEl.innerHTML = waiting.length ? `<div class="chat-q-h">${esc(tr('waits until Claude is free'))}: ${waiting.length}</div>`
+    const going = waiting.filter((q) => q.stuck !== 'gone').length;
+    queueEl.innerHTML = waiting.length ? `<div class="chat-q-h">${esc(tr(going ? 'waits until Claude is free' : 'the terminal closed before these words went'))}: ${going || waiting.length}</div>`
       + waiting.map((q) => `<div class="chat-q-row${q.stuck ? ' chat-q-stuck' : ''}" title="${esc(q.text)}"><span class="chat-q-t">${esc(q.text)}</span>`
         + (q.images_n ? `<span class="chat-img">${ic('attach', 11)} ${q.images_n}</span>` : '')
         + `${rowTools(q)}</div>`).join('') : '';
@@ -1299,8 +1301,9 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
   }
   // words marked not delivered go again: they wait for Claude's field as new words do
   async function queuedAgain(id, btn) {
-    btn.disabled = true;
     const key = c.key;
+    if (c.data?.ended && c.data.queue?.find((q) => q.id === id)?.stuck === 'gone' && !await resumeOnBoard({ key, session: c.data.session, btn })) return;
+    btn.disabled = true;
     try {
       await api('POST', `/api/tasks/${seg(key)}/chat/queue/${seg(id)}/again`, undefined, { quiet: true });
       if (key === c.key) c.refused = '';

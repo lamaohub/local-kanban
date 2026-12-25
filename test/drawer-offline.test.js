@@ -88,7 +88,6 @@ function card() {
     hintCardTerm: () => {},
     looks: 0,
     pollTerminal: () => { box.looks++; return new Promise((r) => { box.looked = r; }); },
-    termUntrusted: new Set(),
   };
   vm.runInNewContext([
     'var termInfo = null; var drawerTask = null; var termKey = null; var termScreen = null; var termFollow = true; var termTimer = null; var termPressed = false; var termScreenOf = null;',
@@ -259,6 +258,15 @@ test('the card explains the bare mode instead of offering a sign-in that cannot 
   assert.deepEqual(opened, ['claude']);
   c.box.renderTerminal({ session: 's1', dead: false, screen: 'Not logged in · Please run /login' });
   assert.equal(c.els['term-note'].dataset.kind, 'login', 'a plain sign-in is still offered');
+});
+
+test('the card says the board answers the trust question while it stands, in any tab', () => {
+  const c = card();
+  c.box.renderTerminal({ session: 's1', dead: false, screen: 'Quick safety check', trust: true });
+  assert.equal(c.els['term-note'].dataset.kind, 'trust');
+  assert.match(c.els['term-note'].textContent, /the board answers «Yes» itself/);
+  c.box.renderTerminal({ session: 's1', dead: false, screen: '❯ ' });
+  assert.equal(c.els['term-note'].dataset.kind, '', 'the note outlived the question');
 });
 
 const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

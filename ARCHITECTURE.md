@@ -90,6 +90,7 @@ These are deliberate and predate most of the features. Changes that break them n
 | `src/slow-watch.js` | the board notices when it is slow: the delay of its event loop and the time of its answers by route, a minute at a time — the error log on a slow minute, a line in Health |
 | `src/sync/github.js` | every `gh` invocation, the label palette, Projects v2 plumbing |
 | `src/sync/worker.js` | drains the sync queue in the background |
+| `src/sync/target.js` | the sync pointed at another repository or owner: what the kept issue numbers belong to |
 | `src/backup.js`, `src/restore.js` | scheduled snapshots; opening a backup as a second board |
 | `src/task-shape.js` | one canonical shape for a task event, shared by routes and worker |
 | `public/app.js`, `public/js/*.js` | frontend entry point plus the modules of `public/js/`, split by feature; `order.js`, `live-rules.js`, `review-rules.js`, `limits-rules.js`, `ask-rules.js` and `claude-setup-rules.js` are pure rules with no DOM, run by the tests in node |
@@ -273,8 +274,9 @@ Any new event type that is frequent needs its own branch in the SSE handler for 
 terminal): one session of the task read whole, in turns, from the same transcript the work feed reads — the person's
 words, Claude's text, its steps with their time and outcome, and how long each turn took. What a step returned is
 never sent to the page. Only the board's own Claude of the task can be spoken to: words go at once to a Claude waiting
-at its prompt, else into a queue kept by the board in memory, sent once that Claude has waited for two seconds in a
-row — a pause between two steps of one turn is shorter. A transcript a page looked at in the last ten minutes is
+at its prompt, else into a queue kept by the board (in memory, and in the base for a restart), sent once that Claude has waited for two seconds in a
+row — a pause between two steps of one turn is shorter. Words whose terminal closed first stay in the chat, marked not
+delivered, for the person to send again or take back. A transcript a page looked at in the last ten minutes is
 watched, and its growth goes out as `session.chat`.
 
 **The work feed** (`GET /api/tasks/:key/work`) is the older reading of the same transcripts, cut by task. `src/work-feed.js` reads the session's transcript once — a
