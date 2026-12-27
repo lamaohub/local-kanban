@@ -21,7 +21,6 @@ import claudeRoutes from './routes/claude.js';
 import shareRoutes from './routes/share.js';
 import automationRoutes from './routes/automations.js';
 import healthRoutes from './routes/health.js';
-import voiceRoutes from './routes/voice.js';
 import importRoutes from './routes/import.js';
 import mentionRoutes from './routes/mention.js';
 import branchRoutes from './routes/branch.js';
@@ -54,7 +53,6 @@ app.addHook('onResponse', slowWatch.onResponse);
 const CSP = [
   "default-src 'self'",
   "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self'",
   "connect-src 'self'",
@@ -90,7 +88,6 @@ app.register(claudeRoutes);
 app.register(shareRoutes);
 app.register(automationRoutes);
 app.register(healthRoutes);
-app.register(voiceRoutes);
 app.register(importRoutes);
 app.register(mentionRoutes);
 app.register(branchRoutes);

@@ -474,7 +474,6 @@ test('task.live redraws the row of a fix: «Claude is not running» gives way to
     applyLive: (tasks) => { state.live = Object.fromEntries((tasks || []).map((x) => [x.id, { claude: x.claude }])); },
     applyTerminalQuestions: noop, maybeWaitingAlert: noop, maybeQuestionAlert: noop, markNowEntry: noop, peekTerminal: noop,
     loadTasks: async () => {}, DASH: 'dash', NOW: 'now', REVIEW: 'review', repaintHealth: page.repaintHealth,
-    callHears: noop,
   });
   vm.runInContext(`${sse.slice(at, sse.indexOf('\n}\n', at) + 3)}\nthis.message = streamMessage;`, ctx);
   const live = (tasks) => ctx.message(JSON.stringify({ type: 'task.live', data: { tasks, projects: [], questions: [] } }));
@@ -572,7 +571,7 @@ test('a question of the Claude of a fix, and its answer, redraw the row (CK-976)
   const ctx = vm.createContext({
     state, lastSseAt: Date.now(), liveEvents: 0, silentTooLong: () => false, refresh: async () => {}, renderComments: noop,
     applyLive: noop, applyTerminalQuestions: noop, maybeWaitingAlert: noop, maybeQuestionAlert: noop, markNowEntry: noop, peekTerminal: noop,
-    loadTasks: async () => {}, DASH: 'dash', NOW: 'now', REVIEW: 'review', repaintHealth: page.repaintHealth, callHears: noop,
+    loadTasks: async () => {}, DASH: 'dash', NOW: 'now', REVIEW: 'review', repaintHealth: page.repaintHealth,
     // the badge of a card with a question outranks the state of its session (liveBadge, hasAsk)
     applyAskEvent: (ev) => { if (ev.type === 'ask.created') state.live[fx.id] = { claude: 'asks you' }; else delete state.live[fx.id]; },
   });

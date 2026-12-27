@@ -54,7 +54,7 @@ test('every picture is drawn in every state, and a value it does not know breaks
 });
 
 test('a switch changes its picture: what it hides leaves an outline, named only right after the switch', () => {
-  for (const id of ['keepDrawer', 'glyphs', 'compactCards', 'linkLines', 'soundReview', 'soundDone', 'notify', 'call', 'gate', 'share', 'usage', 'limits', 'editor', 'automations', 'health']) {
+  for (const id of ['keepDrawer', 'glyphs', 'compactCards', 'linkLines', 'soundReview', 'soundDone', 'notify', 'gate', 'share', 'usage', 'limits', 'editor', 'automations', 'health']) {
     assert.notEqual(settingScene(id, { on: true, label: 'L' }), settingScene(id, { on: false }), `the picture of ${id} is the same on and off`);
   }
   assert.match(settingScene('usage', { on: false, changed: true }), /hides this/);

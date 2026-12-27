@@ -18,7 +18,6 @@ export const WAITS = new Set(['GET /api/health', 'GET /api/health/stands', 'GET 
   'POST /api/update', 'POST /api/launch', 'POST /api/tasks/:id/chat', 'POST /api/tasks/:id/chat/queue/:itemId/now',
   // the branch of a task's copy asks GitHub of its pull request (gh, up to 20 s); a pull request pushes and asks gh
   'GET /api/tasks/:id/branch', 'POST /api/tasks/:id/pr',
-  'POST /api/voice/warm', 'POST /api/voice',
   // (`quiet`, nothing on the page waits for it); 48 of 176 records of slow minutes on the owner's board were only this
   'GET /api/shipped',
   // the folder dialog of the Mac waits for the person to choose (up to 180 s): both records of the owner's log after beta.36

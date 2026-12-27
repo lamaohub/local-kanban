@@ -1,5 +1,5 @@
-// server's side was guarded (test/two-claudes.test.js), the page's was not: with the session taken out of what the card,
-// a column of Terminals and a call send, the whole suite stayed green — and the words, the keys and «Stop» went to the
+// server's side was guarded (test/two-claudes.test.js), the page's was not: with the session taken out of what the card
+// and a column of Terminals send, the whole suite stayed green — and the words, the keys and «Stop» went to the
 // other Claude again. And Shift+↑/↓ past the edge of a priority. The page's own functions, run in node:vm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import { DEFAULT_SORT, slotPositions } from '../public/js/order.js';
 
 const read = (f) => readFileSync(new URL(`../public/js/${f}`, import.meta.url), 'utf8');
-const [drawer, terms, call, board] = ['drawer.js', 'now-terms.js', 'call.js', 'board.js'].map(read);
+const [drawer, terms, board] = ['drawer.js', 'now-terms.js', 'board.js'].map(read);
 const take = (src, head, end = '\n}\n') => {
   const at = src.indexOf(head);
   assert.ok(at >= 0, head);
@@ -47,28 +47,6 @@ test('a column of Terminals: words and ✕ name the Claude on its screen', async
   assert.equal(await box.send(c, { key: 'Escape' }), true);
   await box.close(c);
   assert.deepEqual(plain(box.sent), [['POST', '/api/tasks/TC-1/terminal', { key: 'Escape', session: SID }], ['DELETE', `/api/tasks/TC-1/terminal?session=${SID}`]]);
-});
-
-test('a call: what is said goes to the Claude it began with, and its answer is read from the same chat', async () => {
-  const item = { id: 1, key: 'TC-1' };
-  const choice = { text: 'Which?', options: [{ n: 1, label: 'Orange' }, { n: 2, label: 'Blue' }] };
-  const sent = [];
-  const box = run(`${take(call, 'const chatOf =', '\n};\n')}${take(call, 'async function tellClaude(')}${take(call, 'async function onChoice(')}this.chatOf = chatOf; this.tell = tellClaude; this.choose = onChoice;`, {
-    api: async (method, url, body) => { sent.push([method, url, ...(body ? [body] : [])]); return { send: true, session: SID }; },
-    callWords: (w) => w, LANG: 'en', answerAfter: () => 'heard', say: async () => {}, speakable: (s) => s, spokenOrdinal: String, call: { ended: false },
-    hear: async () => 'blue', intentOf: () => ({ act: 'say' }), pickOption: () => 1, hangUp() {},
-  });
-  await box.chatOf(item);
-  assert.equal(item.session, SID, 'the call does not know whom it talks to');
-  await box.chatOf(item);
-  assert.equal(await box.tell(item, 'go on'), 'heard');
-  assert.equal(await box.choose(item, { choice }), 'heard');
-  assert.deepEqual(plain(sent), [
-    ['GET', '/api/tasks/TC-1/chat'],
-    ['GET', `/api/tasks/TC-1/chat?session=${SID}`],
-    ['POST', '/api/tasks/TC-1/chat', { text: 'go on', session: SID }],
-    ['POST', '/api/tasks/TC-1/terminal', { text: '2', asked: { text: 'Which?', options: ['Orange', 'Blue'] }, session: SID }],
-  ]);
 });
 
 test('Shift+↑/↓ steps inside the priority of the card, and stops at its edge', async () => {

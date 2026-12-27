@@ -109,13 +109,6 @@ function notify(v) {
     + caption(tr(v.on ? 'It comes over any program, even when the board is behind it.' : 'You learn about it only when you look at the board.'), 500);
 }
 
-function call(v) {
-  const box = `<span class="ss-call-ic">${ic('phone', 22)}</span><b>${esc(tr('Claude is calling'))}</b><small>${KEY} · ${esc(tr(TASK))}</small>`
-    + `<span class="onb-btns"><span class="onb-btn onb-btn-main">${esc(tr('Take'))}</span><span class="onb-btn">${esc(tr('Decline the call'))}</span></span>`;
-  return win('<b>local-kanban</b>', shown(v, box, 'ss-call'))
-    + caption(tr(v.on ? 'Claude says what it has done and hears your answer.' : 'Claude does not call: its questions wait on the card.'), 400);
-}
-
 /** The way of a task: with the wait for the word it stops in Ready to ship. */
 function gate(v) {
   const steps = [['doing', 'Claude is working'], ...(v.on ? [['ready', 'waits for you to say «ship it»']] : []), ['deploy', 'goes out to people'], ['review', 'ready for your check']];
@@ -208,7 +201,7 @@ function backups() {
 const SCENES = {
   lang: language, startScreen, dashRange, keepDrawer, templates,
   theme, glyphs, compactCards, linkLines,
-  soundReview: (v) => sound(v, 'review'), soundDone: (v) => sound(v, 'done'), notify, call,
+  soundReview: (v) => sound(v, 'review'), soundDone: (v) => sound(v, 'done'), notify,
   gate, app, share,
   usage, limits, chatView: (v) => sceneWatch({ view: v.view }), editor, launch, permission, mind, profiles, automations,
   scan: (v) => sceneScan(v.lines),

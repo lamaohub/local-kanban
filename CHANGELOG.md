@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.58]
+
+### Removed
+
+- Calls from Claude: the trial is over — the call over the board, its settings, the neural voice (`/api/voice`, `KB_VOICE_DIR`) and speech recognition are gone. Sounds and system notifications work as before.
+
 ## [2.0.0-beta.57]
 
 ### Changed
