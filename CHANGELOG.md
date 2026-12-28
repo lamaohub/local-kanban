@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.59]
+
+### Changed
+
+- **Nothing changes in how the board works:** this version only brings the internal notes of its development up to date.
+
 ## [2.0.0-beta.58]
 
 ### Removed
