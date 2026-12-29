@@ -1559,6 +1559,7 @@ const I18N_RU = {
   'Another board is connected to Claude Code:': 'К Claude Code подключена другая доска:',
   'Take it over and connect this one?': 'Перехватить подключение и подключить эту?',
   'Take it off Claude Code?': 'Отключить её от Claude Code?',
+  'Come to the card of the task, but one that waits too long leaves it unanswered. Press Connect, and a question waits for a day.': 'Приходят в карточку задачи, но если долго не отвечать — пропадают из неё без ответа. Нажми «Подключить», и вопрос будет ждать сутки.',
   'Come to the card of the task. Written by an earlier version of the board — Connect brings the entry up to date.': 'Приходят в карточку задачи. Запись сделана прежней версией доски — «Подключить» её обновит.',
   'Set up in a way the board does not change. Put kb statusline in front of it by hand.': 'Настроена так, что доска её не меняет. Поставь kb statusline перед ней руками.',
   'How, in the README': 'Как — в README',

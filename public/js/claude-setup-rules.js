@@ -134,6 +134,7 @@ function connection(d) {
   const h = s.hook;
   if (h === 'already') rows.push(row('hook', 'ok', 'Claude\'s questions', 'Come to the card of the task: answer there or in Claude\'s window.'));
   else if (h === 'update' && other) rows.push(row('hook', 'warn', 'Claude\'s questions', 'Connected to another board: Claude\'s questions go to it. Connecting here takes them over from it.', { value: other, fix: { connect: true } }));
+  else if (h === 'update' && (s.install || []).some((c) => c.part === 'PermissionRequest' && c.short)) rows.push(row('hook', 'warn', 'Claude\'s questions', 'Come to the card of the task, but one that waits too long leaves it unanswered. Press Connect, and a question waits for a day.', { fix: { connect: true } }));
   else if (h === 'update' && (s.install || []).some((c) => c.part === 'PermissionRequest' && c.older)) rows.push(row('hook', 'ok', 'Claude\'s questions', 'Come to the card of the task. Written by an earlier version of the board — Connect brings the entry up to date.', { fix: { connect: true }, say: true }));
   else if (h === 'update') rows.push(row('hook', 'warn', 'Claude\'s questions', 'Connected with other paths (the board or Node moved) — they may not come. Connect again to bring it up to date.', { fix: { connect: true } }));
   else if (h === 'skip') rows.push(row('hook', 'warn', 'Claude\'s questions', 'The hooks in settings.json are set up in a way the board does not change. Add the hook by hand.', { fix: { href: README_HOOKS_URL, label: 'How, in the README' } }));

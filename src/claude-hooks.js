@@ -157,7 +157,8 @@ export function planInstall(settings, kb) {
         : g));
       const older = stale.every((h) => h.command === `${kb} hook permission` || h.command === want);
       const to = from === stale[0].command ? want : `${want} (timeout ${HOOK_TIMEOUT_S} s)`;
-      changes.push({ part: 'PermissionRequest', action: 'update', from, to, ...(older ? { older: true } : {}) });
+      const short = older && stale.some((h) => !(h.timeout >= HOOK_TIMEOUT_S));
+      changes.push({ part: 'PermissionRequest', action: 'update', from, to, ...(older ? { older: true } : {}), ...(short ? { short: true } : {}) });
     }
   } else if (list !== undefined && !Array.isArray(list)) {
     changes.push({ part: 'PermissionRequest', action: 'skip' });

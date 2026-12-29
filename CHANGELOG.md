@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.60]
+
+### Fixed
+
+- Settings → Claude Code: a connection made by an earlier version, with which Claude's questions leave the card unanswered after half an hour, was shown as fine. It is a warning now and says what to press.
+
 ## [2.0.0-beta.59]
 
 ### Changed

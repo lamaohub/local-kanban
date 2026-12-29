@@ -404,6 +404,10 @@ test('the connection: each state of the two entries, the limits, a broken file',
   assert.deepEqual([older.hook.state, older.hook.fix], ['ok', { connect: true }]);
   assert.match(older.hook.note, /^Come to the card of the task\. Written by an earlier version of the board/, 'an older form called a moved board');
   assert.equal(upd.hook.state, 'warn', 'a moved board called only an older form');
+  const short = rows(r.setupView({ ...ALL, settings: { ...ALL.settings, status_line: 'already', hook: 'update', uninstall: [],
+    install: [{ part: 'statusLine', action: 'already' }, { part: 'PermissionRequest', action: 'update', older: true, short: true }] } }));
+  assert.deepEqual([short.hook.state, short.hook.fix], ['warn', { connect: true }]);
+  assert.match(short.hook.note, /leaves it unanswered\. Press Connect/);
   assert.doesNotMatch(at('already', 'already').statusline.note, /in front of your own/, 'a status line of the board alone called chained');
   // the limits: a reading — it runs; none with the status line connected — not yet; none without — it cannot come
   assert.equal(at('already', 'already', { limits: { at: null } }).limits.state, 'warn');
@@ -451,6 +455,7 @@ test('every word of the section has its Russian line, and the launch settings mo
     { ...ALL, settings: { ...ALL.settings, status_line: 'skip', install: [{ part: 'statusLine', action: 'skip', ours: true }], uninstall: [] } },
     { ...ALL, settings: { ...ALL.settings, status_line: 'update', hook: 'update', other_board: 'http://127.0.0.1:3101', uninstall: [] } },
     { ...ALL, settings: { ...ALL.settings, hook: 'update', install: [{ part: 'PermissionRequest', action: 'update', older: true }], uninstall: [] } },
+    { ...ALL, settings: { ...ALL.settings, hook: 'update', install: [{ part: 'PermissionRequest', action: 'update', older: true, short: true }], uninstall: [] } },
     ...[true, false].flatMap((full_disk) => [true, false].map((pm2) => ({ ...ALL, macos: { node: '/n', full_disk, pm2 } })))];
   for (const v of views) for (const g of r.setupView(v)) {
     texts.add(g.title);

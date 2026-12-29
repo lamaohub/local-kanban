@@ -187,6 +187,8 @@ test('a hook whose node or kb is gone keeps quiet, and kb takes the shell\'s pla
   const plain = { hooks: { PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `${KBC} hook permission`, timeout: HOOK_TIMEOUT_S }] }] } };
   const up = planInstall(plain, KBC).changes.find((c) => c.part === 'PermissionRequest');
   assert.deepEqual([up.action, up.older, up.to], ['update', true, hookCommand(KBC)]);
+  const full = planInstall({ hooks: { PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `${KBC} hook permission`, timeout: HOOK_TIMEOUT_S }] }] } }, KBC).changes.find((c) => c.part === 'PermissionRequest');
+  assert.deepEqual([full.older, full.short], [true, undefined], 'an entry that waits a day is said to lose questions');
   const moved = planInstall(plain, kbCommand({ node: '/usr/local/bin/node', kb: '/home/user/elsewhere/bin/kb' })).changes.find((c) => c.part === 'PermissionRequest');
   assert.deepEqual([moved.action, moved.older], ['update', undefined], 'a kb that moved is called only older');
 });
@@ -208,6 +210,7 @@ test('a hook connected with half an hour is brought up to a day, and called only
   const up = changes.find((c) => c.part === 'PermissionRequest');
   assert.equal(up.action, 'update', 'an entry with the old timeout is left as it is');
   assert.equal(up.older, true, 'a timeout from an earlier board is called "the board or Node moved"');
+  assert.equal(up.short, true, 'nothing tells the page that the questions leave the card early');
   assert.match(up.from, /\(timeout 1800 s\)$/, 'the change does not show what differs');
   assert.match(up.to, /\(timeout 86400 s\)$/);
   assert.deepEqual(settings.hooks.PermissionRequest, [{ matcher: '*', hooks: [{ type: 'command', command: hookCommand(KBC), timeout: HOOK_TIMEOUT_S }] }]);
