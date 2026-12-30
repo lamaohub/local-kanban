@@ -894,3 +894,44 @@ test('a picture the board could not give leaves the chat, and the next redraw do
   assert.match(p.log.html, /More\./, 'the chat was not drawn anew');
   assert.deepEqual(pics().map((i) => i.dataset.pic), ['toolu_here'], 'the redraw asks for the lost picture again');
 });
+
+test('Claude\'s plan stands at the end of the turn going on, and on the bar of a finished one', async () => {
+  const plan = { intro: 'Two steps.', steps: [{ text: 'Read', status: 'completed' }, { text: 'Build', status: 'in_progress' }] };
+  const going = { at: '2026-10-22T11:00:00Z', user: 'go', open: true, ms: null, items: [step(1)], plan };
+  const on = await chatWith({ ...answer, turns: [going], working: true });
+  const html = on.log.html;
+  assert.ok(html.indexOf('chat-plan') > html.indexOf('chat-run'), 'the plan is not under the newest step');
+  assert.match(html, /Two steps\./);
+  assert.match(html, /<li class="completed">.*Read.*<li class="in_progress" aria-current="step"><span class="chat-plan-m"><span class="chat-pulse">/s, 'the step in hand has no light');
+  on.c.destroy();
+  // at rest with no line of the turn's end (the Claude app writes none): the last step is done, nothing is lit
+  const rest = await chatWith({ ...answer, turns: [going] });
+  assert.doesNotMatch(rest.log.html, /class="in_progress"|chat-pulse/);
+  rest.c.destroy();
+  const done = await chatWith({ ...answer, turns: [{ ...going, open: false, ms: 5000 }] });
+  assert.match(done.log.html, /<span class="chat-chip">plan 2\/2<\/span>/);
+  assert.doesNotMatch(done.log.html, /class="chat-plan"/, 'a finished turn keeps its plan behind the bar');
+  done.log.folds[0].onclick();
+  assert.match(done.log.html, /class="chat-plan"/);
+  done.c.destroy();
+  // ended half-way: what was not reached is not called done
+  const half = await chatWith({ ...answer, turns: [{ ...going, open: false, ms: 5000, plan: { steps: [...plan.steps, { text: 'Check', status: 'pending' }] } }] });
+  assert.match(half.log.html, /plan 1\/3</);
+  half.c.destroy();
+});
+
+test('a choice whose options have no numbers shows none, and a row sends its place', async () => {
+  const sent = [];
+  const choice = { tabs: [], text: 'Trust this folder?', multi: false, arrows: true, options: [{ n: 1, label: 'No, exit', note: '', cursor: true }, { n: 2, label: 'Yes, I trust this folder', note: '', cursor: false }] };
+  const p = page();
+  const ask = p.box.kids['.chat-ask'];
+  let rows;
+  ask.querySelectorAll = (sel) => (sel === '.ask-pick' ? (rows ||= [...ask.html.matchAll(/class="ask-opt ask-pick[^"]*" data-n="(\d+)"/g)].map((m) => Object.assign(new El('ask-pick'), { dataset: { n: m[1] } }))) : []);
+  ask.querySelector = () => null;
+  const c = chatModule(async (method, url, body) => { if (method === 'POST') { sent.push(body); return { ok: true }; } return structuredClone({ ...answer, send: true, state: 'question', question: 'x', choice }); }, { requestAnimationFrame: () => 0 })(p.box, { key: 'CH-1' });
+  await c.flight;
+  assert.doesNotMatch(ask.html, /ask-opt-n/, 'a number that does nothing');
+  await ask.querySelectorAll('.ask-pick')[1].onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ pick: 2, asked: { text: choice.text, options: ['No, exit', 'Yes, I trust this folder'] }, session: c.session }]);
+  c.destroy();
+});

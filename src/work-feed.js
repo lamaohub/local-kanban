@@ -12,7 +12,7 @@ const ACTIVE = new Set(['doing', 'deploy']); // in work, not only queued
 const TEXT_MAX = 600;       // a message is clipped here; the card clamps it further and expands on click
 const FEED_MAX = 400;       // the newest items a card gets; the count of all of them comes along
 // Tools that are bookkeeping rather than steps of the work.
-const QUIET_TOOLS = new Set(['ToolSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
+const QUIET_TOOLS = new Set(['ToolSearch', 'TodoWrite', 'mcp__ccd_turn__update_plan', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TaskOutput', 'TaskStop', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 const clip = (s, n = TEXT_MAX) => {
   const t = String(s ?? '').trim();

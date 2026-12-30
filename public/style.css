@@ -1782,6 +1782,15 @@ html[data-design="v3"] .now-col.col-full { /* v3: .panel rounds and frames it ot
 .chat-runbox > .chat-step { padding: 6px 10px; }
 .chat-runbox > .chat-step + .chat-step, .chat-runbox > .chat-answer + .chat-step { border-top: 1px solid var(--border-soft); }
 .chat-runbox > .chat-answer { padding-bottom: 6px; }
+.chat-plan { border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; font-size: 12.5px; }
+.chat-plan-h { margin-bottom: 7px; overflow-wrap: anywhere; }
+.chat-plan ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.chat-plan li { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); line-height: 1.4; }
+.chat-plan li.in_progress { color: var(--text); }
+.chat-plan li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.chat-plan-m { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 1.4em; }
+.chat-plan-o { width: 11px; height: 11px; border: 1.3px dashed var(--muted); border-radius: 50%; }
+.chat-plan-o.now { border-style: solid; border-color: var(--text); }
 .chat-worked { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; padding: 0 2px; }
 .chat-done {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; margin: 0; padding: 6px 10px; cursor: pointer; text-align: left;

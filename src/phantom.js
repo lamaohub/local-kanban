@@ -509,14 +509,16 @@ export const questionOpen = (screen) => {
 export const busyOnScreen = (screen) => BUSY_LINE.test(lastLines(screen, 8));
 
 const TRUST_HEAD = /Quick safety check|Do you trust the files in this folder|Accessing workspace:/i;
-const TRUST_YES = /\bYes,\s*(?:I trust this folder|proceed)\b/i;
+// not «this repository and my home folder»: that is more than the project the person put on the board — theirs to answer
+const TRUST_YES = /\bYes,\s*(?:I trust this (?:folder|repository)(?! and my\b)|proceed)\b/i;
+const TRUST_ROW = /^\s*(?:[❯>]\s*)?Yes, I trust this (?:folder|repository)(?: and its repository)?\s*$/i;
 const TRUST_NO = /\bNo,\s*exit\b/i;
 /** The trust question at the end of a screen: {moves} — rows from the cursor down to «Yes» (negative — up), or null. */
 export function trustAsk(screen) {
   const lines = String(screen || '').split('\n');
   let head = -1;
   lines.forEach((l, i) => { if (TRUST_HEAD.test(l)) head = i; });
-  if (head < 0) return null;
+  if (head < 0 && !lines.some((l) => TRUST_ROW.test(l))) return null;
   const isOpt = (l) => TRUST_YES.test(l) || TRUST_NO.test(l);
   const opts = lines.slice(head + 1).filter(isOpt);
   // another question open under it took the board's ↵ — an answer to that other question

@@ -1,5 +1,5 @@
 import { resolveTask } from './tasks.js';
-import { sayToTerminal, stillAsked } from '../terminal-say.js';
+import { pickOption, sayToTerminal, stillAsked } from '../terminal-say.js';
 import { typing } from '../chat-queue.js';
 import { COLS_MAX, COLS_MIN, KEYS, REPLY_MAX, foreign, noteLook, otherBoardRefusal, phantomMessage, phantomResize, phantomStop, questionOpen, taskTerminal, tmuxRefusal, trustAsk, widthFor } from '../phantom.js';
 import { logError } from '../db.js';
@@ -44,12 +44,13 @@ export default async function terminalRoutes(app) {
 
   app.post('/api/tasks/:id/terminal', async (req, reply) => {
     const t = taskOr404(req, reply); if (!t) return reply;
-    const { text, key, asked } = req.body || {};
+    const { text, key, asked, pick } = req.body || {};
     if (text !== undefined && (typeof text !== 'string' || text.length > REPLY_MAX || text.includes('\0'))) {
       return reply.code(400).send({ error: `text: at most ${REPLY_MAX} characters, no NUL` });
     }
     if (key !== undefined && !KEYS.has(key)) return reply.code(400).send({ error: `key: one of ${[...KEYS].join(', ')}` });
-    if (!text && !key) return reply.code(400).send({ error: 'text or key' });
+    if (pick !== undefined && !(Number.isInteger(pick) && pick >= 1 && asked && !text && !key)) return reply.code(400).send({ error: 'pick: the place of an option of `asked`, without text or key' });
+    if (!text && !key && !pick) return reply.code(400).send({ error: 'text or key' });
     const { session } = req.body;
     if (session !== undefined && !(typeof session === 'string' && SESSION_ID_RE.test(session))) return reply.code(400).send({ error: 'session: a session id' });
     if (asked !== undefined && !(typeof asked?.text === 'string' && Array.isArray(asked.options))) return reply.code(400).send({ error: 'asked: {text, options}' });
@@ -58,7 +59,7 @@ export default async function terminalRoutes(app) {
     if (term.unknown) return reply.code(409).send(tmuxRefusal(term));
     if (term.dead) return reply.code(409).send({ error: 'Claude has exited in this terminal' });
     if (term.other) return reply.code(409).send(otherBoardRefusal(term.other));
-    const r = await typing(term.session, async () => (asked && !(await stillAsked(term.session, asked)) ? { refused: 'asked' }
+    const r = await typing(term.session, async () => (pick ? pickOption(term.session, asked, pick) : asked && !(await stillAsked(term.session, asked)) ? { refused: 'asked' }
       : sayToTerminal(t, term.session, { text, key, checked: true })));
     if (r.refused === 'asked') return reply.code(409).send({ error: 'Claude does not ask this any more — nothing was answered', reason: 'asked' });
     if (r.refused) return reply.code(409).send(r.refused === 'other-board' ? otherBoardRefusal(r) : tmuxRefusal({}));

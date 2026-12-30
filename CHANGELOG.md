@@ -8,6 +8,17 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.61]
+
+### Added
+
+- The chat shows Claude's plan: when Claude lays out its steps (the Claude app has it do so), they stand under its newest step — done, in hand, to come — and move along with its work. A finished turn says how far the plan got on its bar.
+
+### Fixed
+
+- A Claude started in a folder it has not worked in stood asking «Trust this folder?»: Claude Code 2.1.358 words this question anew, and the board no longer knew it. The board answers it «Yes» by itself again.
+- A question of Claude's whose options have no numbers shows in the chat as a form with its whole text, and a click on an option answers it — before, it was a piece of the screen with the keys 1 2 3, which do nothing there.
+
 ## [2.0.0-beta.60]
 
 ### Fixed

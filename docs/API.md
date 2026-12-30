@@ -99,7 +99,7 @@ as arrays of objects. Nested-route params follow one scheme: `:commentId`, `:att
 | `GET /api/launch` | `{board, desktop, terminal, cli}` — which ways of starting Claude this machine has |
 | `POST /api/launch` | start Claude: `{mode: board, text, project, keys?, permission?, effort?, model?, attempt?}` (inside the board; `attempt: n` — in that attempt's copy, beside the task's other Claude, moving nothing) or `{mode: desktop\|terminal, text, project?}` (`effort?`, `model?` for terminal), or open a session that worked on a task: `{mode: desktop, host}` / `{mode: terminal, resume, project?}` — see below |
 | `GET /api/tasks/:key/terminal` | the board's own Claude on this task: `{session, dead, exit?, cols, screen, wraps, links, v, trust?}` (`trust: true` — it asks whether to trust the folder; the board answers that itself), or `{session: null}`; `?cols=` lays its window out for a screen that wide, `?seen=<v>` answers `{same: true, v}` while nothing changed — see below |
-| `POST /api/tasks/:key/terminal` | type into it: `{text?, key?}` |
+| `POST /api/tasks/:key/terminal` | type into it: `{text?, key?}`, or answer a question whose options have no numbers: `{pick, asked}` — see below |
 | `POST /api/tasks/:key/terminal/message` | a message to that Claude: `{text}` — only while it waits at its prompt; 409 with `reason` otherwise |
 | `DELETE /api/tasks/:key/terminal` | stop that Claude, or close the screen of one that has finished |
 | `POST /api/projects/:slug/folder` | give a project without a folder on this computer a new, empty one in the projects root — `demo`, or `demo-2` if `demo` is taken; 409 if it has one |
@@ -132,12 +132,12 @@ built get that one build.
 
 **The chat** (`GET /api/tasks/:key/chat?session=&turns=&seen=`) answers `{session, sessions, turns, going?, earlier_n,
 queue, send, state, model, v}` (`model` — the model of the session's newest answer, or null; `context` — `{tokens, window}`, how big the conversation was on that answer (its input, cache read and cache write) and the model's context window in tokens (null for a model the board does not know), or null; `going` — helpers at work in a turn past the ones sent, steps in the shape of a turn's, a running step with `since` when it came back after a stop): the newest `turns` (15 by default, up to 200) turns of one session of the task — the one
-asked for, which must be the task's, else the newest. A turn is `{at, user, images?, shots?, items, ms, open, compact?}`: the
+asked for, which must be the task's, else the newest. A turn is `{at, user, images?, shots?, items, ms, open, plan?, compact?}`: the
 person's words (`images` — how many pictures came with them, `shots` — those the board can show, `[{ref, w?, h?}]` for
 `…/chat/image/:ref`, with the picture's size when its head tells it), then Claude's `text` and its steps (`tool` items as in the work feed, with `ms` and `error`, and `wrote` — how long Claude took to write the step, when that is 3 s or more; a `Read` of a
 picture has `pic` — the step's id for `…/chat/picture/:toolId`, one that changed a Markdown file has `doc` — for `…/chat/doc/:toolId`; an answered `AskUserQuestion` has `answers`
 `[{h?, q, a}]` — header, question, answer), `ms` —
-how long Claude worked on it, `open` — not over yet. What a step returned is never sent. `pace` — what Claude Code's spinner says of a Claude at work in a board terminal, `{tokens?, thinking?, compacting?}`: it is not part of `v`, and comes with a `same` answer too. `queue` — the words waiting
+how long Claude worked on it, `open` — not over yet, `plan` — the plan Claude made or moved in this turn, as it stood at its end: `{intro?, steps: [{text, status}]}`, `status` — `pending`, `in_progress` or `completed`. What a step returned is never sent. `pace` — what Claude Code's spinner says of a Claude at work in a board terminal, `{tokens?, thinking?, compacting?}`: it is not part of `v`, and comes with a `same` answer too. `queue` — the words waiting
 for that Claude, `{id, text, images_n?, at, stuck?}` (`stuck` — not delivered, and why: `no-box`, `not-typed`, `not-sent`, `tmux`, or `gone` — its terminal closed; they wait for `…/queue/:itemId/again` or `DELETE`, and with `gone` `again` answers 409 until Claude is back in a terminal); `send` — whether the chat can speak to it (only the board's own Claude of the task,
 in the session shown); `state` — `idle`, `busy`, `question` or `gone` while it can; with `question`, `question` carries
 the last lines of its screen — the question, to be answered with the keys of `POST /api/tasks/:key/terminal`. `?seen=<v>` answers `{same: true,
@@ -364,7 +364,10 @@ is being started on, gets 409 with `running: [keys]`. `KB_CLAUDE_BIN` runs anoth
 tied to the task, row by row as the terminal shows it, with up to 400 lines above; `dead: true` — Claude
 has exited (`exit` is its code), the screen stays until `DELETE`. `POST` types `text` as it is (several
 lines go in as one bracketed paste; a key name in it is text, not a key) and then presses `key` — one of
-`Enter`, `Escape`, `Up`, `Down`, `Left`, `Right`, `Tab`, `BTab`, `BSpace`, `C-c`; 409 once Claude has exited. `links` are the web addresses on
+`Enter`, `Escape`, `Up`, `Down`, `Left`, `Right`, `Tab`, `BTab`, `BSpace`, `C-c`; 409 once Claude has exited. `asked: {text, options: [label]}` says which question this answers
+(the chat's `choice`): when the terminal no longer asks it, 409 `asked` and nothing is typed. With `pick` — the place of an
+option, from 1 — the board moves the cursor to that option and presses Enter once it is there: a question of
+`choice.arrows` has no numbers to press. `links` are the web addresses on
 the screen, whole (the screen wraps a long one over rows), the newest last, at most four. `wraps` are the rows of
 `screen` (counted from 0) that tmux wrapped onto from the row above — a row printed wider than the window, or one the
 window got narrower under; the page joins them back when text is copied from the screen. `cols` is the width

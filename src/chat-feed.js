@@ -347,6 +347,42 @@ export function answersOf(asked, given, text) {
   return out;
 }
 
+const PLAN_TOOLS = new Set(['mcp__ccd_turn__update_plan', 'TodoWrite']);
+const PLAN_STEPS_MAX = 50;
+const PLAN_STATUS = new Set(['pending', 'in_progress', 'completed']);
+/** What one call says of the plan: {intro?, steps} — a plan whole, {advance}, or {done, start?}; null — nothing. */
+export function planCall(name, input) {
+  if (!PLAN_TOOLS.has(name) || !isObj(input)) return null;
+  const list = Array.isArray(input.items) ? input.items : Array.isArray(input.todos) ? input.todos : null;
+  if (list) {
+    const steps = list.filter((x) => typeof x?.content === 'string' && x.content.trim()).slice(0, PLAN_STEPS_MAX)
+      .map((x) => ({ text: clip(x.content, 300), status: PLAN_STATUS.has(x.status) ? x.status : 'pending' }));
+    return { ...(typeof input.intro === 'string' && input.intro.trim() ? { intro: clip(input.intro, 600) } : {}), steps };
+  }
+  if (input.advance === true) return { advance: true };
+  const done = Array.isArray(input.done) ? input.done.filter(Number.isInteger) : [];
+  return done.length || Number.isInteger(input.start) ? { done, ...(Number.isInteger(input.start) ? { start: input.start } : {}) } : null;
+}
+/** The plan after a call: a new object each time (a turn keeps the one it ended with); null — no plan. */
+export function planAfter(plan, call) {
+  if (call.steps) return call.steps.length ? { ...(call.intro ? { intro: call.intro } : {}), steps: call.steps } : null;
+  if (!plan) return null; // its start is not in this transcript
+  const steps = plan.steps.map((s) => ({ ...s }));
+  if (call.advance) {
+    const at = steps.findIndex((s) => s.status === 'in_progress');
+    if (at >= 0) steps[at].status = 'completed';
+    const next = steps.findIndex((s, i) => i > at && s.status === 'pending');
+    if (next >= 0) steps[next].status = 'in_progress';
+  } else {
+    for (const n of call.done) if (steps[n - 1]) steps[n - 1].status = 'completed';
+    if (steps[call.start - 1]) {
+      for (const s of steps) if (s.status === 'in_progress') s.status = 'pending'; // one step in hand at a time
+      steps[call.start - 1].status = 'in_progress';
+    }
+  }
+  return { ...plan, steps };
+}
+
 function picturesOf(blocks, uuid) {
   let images = 0;
   const shots = [];
@@ -415,6 +451,8 @@ export function chatItems(d) {
         const picture = b.name === 'Read' ? pictureOf(b.input?.file_path) : null;
         const markdown = markdownOf(b.name, b.input?.file_path);
         if (text !== null) out.push({ at, kind: 'tool', id: b.id, tool: b.name, text, ...(inBackground(b.input) ? { bg: true } : {}), ...(asked?.length ? { asked } : {}), ...(picture ? { picture } : {}), ...(markdown ? { markdown } : {}) });
+        const plan = planCall(b.name, b.input);
+        if (plan) out.push({ at, kind: 'plan', id: b.id, plan });
         const stops = STOPS.has(b.name) ? b.input?.task_id ?? b.input?.shell_id : undefined;
         if (stops) out.push({ at, kind: 'halt', task: String(stops) });
       }
@@ -451,10 +489,6 @@ export async function saidCommand(path, code) {
 
 const WROTE_MIN_MS = 3000;
 const WROTE_MAX_MS = 30 * 60_000;
-/** The turns of a chat from its items, oldest first: [{at, user, images?, items, ms, open, compact?}]. A turn begins
-    with the person's words (or a compacted conversation); `ms` — how long Claude worked, from Claude Code's own line;
-    `open` — no such line yet: Claude is on it, or it was stopped. Steps get their outcome: `ms`, `error`, and the answer
-    to a question of Claude's; `wrote` — how long Claude took to write the step. */
 export function chatTurns(items) {
   const calls = new Map();
   const byTask = new Map(); // id of background work → its call
@@ -539,7 +573,9 @@ export function chatTurns(items) {
     if (call.tool === 'AskUserQuestion' && it.text) call.answer = it.text;
     if (call.tool === 'AskUserQuestion' && !it.error) { const qa = answersOf(call.asked, it.given, it.text); if (qa) call.answers = qa; }
   }
+  const refused = new Set(items.filter((it) => it.kind === 'result' && it.error).map((it) => it.id));
   const turns = [];
+  let plan = null;
   let cur = null;
   const begin = (at, extra = {}) => { cur = { at, user: null, items: [], ms: null, open: true, ...extra }; turns.push(cur); };
   for (const it of items) {
@@ -552,6 +588,12 @@ export function chatTurns(items) {
     // sum of its runs — the second end took the place of the first, and the new work hid inside a finished bar
     if (it.kind === 'end') { cur.ms = (cur.ms || 0) + (it.ms || 0); cur.open = false; continue; }
     if (!cur.open && cur.ms !== null) cur.open = true;
+    if (it.kind === 'plan') {
+      if (refused.has(it.id)) continue;
+      plan = planAfter(plan, it.plan);
+      if (plan) cur.plan = plan; else delete cur.plan;
+      continue;
+    }
     cur.items.push(it); // the id stays until the helpers are read (transcriptChat) and never goes out
     if (it.kind === 'stop') cur.open = false;
   }

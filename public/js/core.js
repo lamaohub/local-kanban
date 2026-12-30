@@ -1217,6 +1217,7 @@ const I18N_RU = {
   'Stopped — no next portion starts': 'Остановлена — следующая порция не запустится',
   'Epic: the batches accepted and the tasks closed': 'Эпик: принятые пачки и закрытые задачи',
   'Plan': 'План',
+  'plan': 'план',
   'Open plan': 'Открыть план',
   'Download .md': 'Скачать .md',
   'Earlier version': 'Более ранняя версия',

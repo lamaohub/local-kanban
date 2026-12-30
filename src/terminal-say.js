@@ -1,6 +1,6 @@
 import { moveTyped, wordsMoveFrom } from './routes/tasks.js';
 import { deliverChat, otherBoard, phantomScreen, phantomSend, questionOpen } from './phantom.js';
-import { sameQuestion, wholeChoice } from './question-screen.js';
+import { sameQuestion, screenQuestion, wholeChoice } from './question-screen.js';
 import { isManual } from './task-shape.js';
 import { resolveSkillPath } from './skills.js';
 
@@ -26,6 +26,29 @@ export const QUESTION_HISTORY = 200; // rows of the history over the window a qu
 export async function stillAsked(session, asked) {
   const screen = (await phantomScreen(session, 0, { escapes: true })) ?? '';
   return sameQuestion(asked, await wholeChoice(screen, () => phantomScreen(session, QUESTION_HISTORY, { escapes: true })));
+}
+
+const PICK_LOOKS = 10;
+const PICK_LOOK_MS = 150;
+export async function pickOption(session, asked, n) {
+  const read = async () => {
+    const choice = screenQuestion((await phantomScreen(session, 0, { escapes: true })) ?? '');
+    return choice?.arrows && n <= choice.options.length && sameQuestion(asked, choice) ? choice.options.findIndex((o) => o.cursor) + 1 : null;
+  };
+  let at = await read();
+  if (at === null) return { refused: 'asked' };
+  for (let i = Math.abs(n - at); i > 0; i--) {
+    const r = await phantomSend(session, { key: n > at ? 'Down' : 'Up' });
+    if (r.err) return { err: r.err, text: r.text };
+  }
+  for (let i = 0; i < PICK_LOOKS && at !== n; i++) {
+    await new Promise((r) => { setTimeout(r, PICK_LOOK_MS); });
+    at = await read();
+    if (at === null) return { refused: 'asked' };
+  }
+  if (at !== n) return { refused: 'asked' };
+  const r = await phantomSend(session, { key: 'Enter' });
+  return r.err ? { err: r.err, text: r.text } : { ok: true, prep: [], doing: [] };
 }
 
 export async function sayToTerminal(t, session, { text, key, chat = false, images = [], checked = false }) {

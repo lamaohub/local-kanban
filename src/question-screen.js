@@ -1,12 +1,15 @@
 
 const RULE = /^\s*─{8,}/;
-const FOOTER = /Esc to (cancel|exit)|Enter to (confirm|select)/;
+const FOOTER = /Esc to (cancel|exit)|Enter to (confirm|select)/i;
+const CONFIRM = /Enter to confirm/i; // the footer of a confirmation: only over it options may have no numbers
 const OPTION = /^(\s*)(❯\s*)?(\d{1,2})\.\s+(\S.*)$/;
 const BOX = /^(?:\[([ xX✓✔])\]|([☐☒☑◯◉]))\s+/;
 const TAB = /^([☐☒☑✔✓])\s*(.+)$/;
 const DEEPER = 3; // a row of an option goes deeper than its number
 const WRAP_SLACK = 4;
 const ABOVE_MAX = 200; // rows of a question over its options: a tall one comes from the history over the window
+const CONFIRM_MAX = 8; // options of a confirmation without numbers
+const CONFIRM_ABOVE = 30; // rows of its words over them
 const HINTS = 3; // rows that may stand under the options of a dialog without a footer
 const INPUT_OPTION = /^(Type something(?: else)?\.?|No, keep planning)$/i; // an option that takes the person's own words
 const BOXED_TABS = /[☐☒☑✔]/; // the row of tabs up to 2.1.340: «←  ☐ Steps  ✔ Wizard  ✔ Submit  →»
@@ -77,9 +80,42 @@ function footless(lines, indent) {
   return -1;
 }
 
-/** {tabs: [{label, done}], text, options: [{n, label, note, cursor, checked?, other?}], multi, cut?, ruled?} of the
-    choice the screen shows above its footer, or null — no footer, or no numbered options over it. `cut` — its question
-    goes on over the top of the screen; `ruled` — read whole, up to the rule over the dialog. */
+function unnumbered(lines, foot) {
+  let end = foot - 1;
+  while (end >= 0 && !lines[end].trim()) end--;
+  let first = end;
+  while (first > 0 && lines[first - 1].trim() && !RULE.test(lines[first - 1])) first--;
+  const block = lines.slice(first, end + 1);
+  const at = block.findIndex((l) => /^\s*❯\s+\S/.test(l));
+  if (at < 0 || block.length < 2 || block.length > CONFIRM_MAX) return null;
+  const level = block[at].match(/^\s*❯\s+/)[0].length;
+  if (block.some((l, i) => (i === at ? false : l.search(/\S/) !== level))) return null;
+  const options = block.map((l, i) => ({ n: i + 1, label: l.replace(/^\s*❯/, '').trim(), note: '', cursor: i === at }));
+  // the words over them, up to a rule: this dialog stands alone on the screen of a Claude coming up
+  const paras = [];
+  let para = '';
+  let prev = '';
+  let top = first - 1;
+  while (top >= 0 && first - top <= CONFIRM_ABOVE && !RULE.test(lines[top])) top--;
+  const over = lines.slice(top + 1, first);
+  const width = Math.max(0, ...lines.slice(top + 1, foot + 1).map((l) => l.length));
+  for (const l of over) {
+    const words = l.replace(/^\s*│ ?/, '').trim();
+    if (!words) { if (para) paras.push(para); para = ''; prev = ''; continue; }
+    const wrapped = prev && prev.length + 1 + words.split(/\s+/)[0].length > width - WRAP_SLACK;
+    // a path longer than the row is cut anywhere, not at a space
+    if (para) para += !wrapped ? '\n' : /^\s*│ ?[^\s│]*\/\S*$/.test(prev) ? '' : ' ';
+    para += words;
+    prev = l;
+  }
+  if (para) paras.push(para);
+  return { tabs: [], text: paras.join('\n\n'), options, multi: false, arrows: true };
+}
+
+/** {tabs: [{label, done}], text, options: [{n, label, note, cursor, checked?, other?}], multi, arrows?, cut?, ruled?} of the
+    choice the screen shows above its footer, or null — no footer, or no options over it. `arrows` — its options have no
+    numbers to press; `cut` — its question goes on over the top of the screen; `ruled` — read whole, up to the rule over
+    the dialog. */
 export function screenQuestion(screen) {
   const raws = String(screen ?? '').split('\n');
   const rows = raws.map(readRow);
@@ -109,7 +145,7 @@ export function screenQuestion(screen) {
     if (indent(l) >= DEEPER && !l.trimStart().startsWith('│')) continue;
     break;
   }
-  if (first < 0) return null;
+  if (first < 0) return !bare && CONFIRM.test(lines.slice(foot).join(' ')) ? unnumbered(lines, foot) : null;
   if (bare && !lines.slice(first, foot).some((l) => /^\s*❯\s*\d{1,2}\./.test(l))) return null;
   // the question over them: up to the rule above the dialog; the row of its tabs, the bar of its text taken off
   const above = [];

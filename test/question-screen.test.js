@@ -300,3 +300,23 @@ test('the open tab is told from the others by its look (CK-1132)', async () => {
   assert.match(read('style.css'), /\.ask-tab\.now \{[^}]*font-weight: 600/);
   assert.match(read('js/chat.js'), /ask-tab\$\{[^`]*current \? ' now'/, 'the class of the open tab is not put on it');
 });
+
+test('a confirmation without numbers is a choice: its whole text, the path put together, its options in order', () => {
+  const at = (n) => ['', ' Trust this folder?', '', ' │ /private/tmp/some-long-dir/projects/a-lon', ' │ g-name', '',
+    ' Files here can run code without asking.', ' Learn more', '',
+    `${n === 1 ? ' ❯ ' : '   '}No, exit`, `${n === 2 ? ' ❯ ' : '   '}Yes, I trust this folder`, '', ' enter to confirm · esc to cancel'].join('\n');
+  const q = screenQuestion(at(1));
+  assert.equal(q.text, 'Trust this folder?\n\n/private/tmp/some-long-dir/projects/a-long-name\n\nFiles here can run code without asking. Learn more');
+  assert.deepEqual(q.options.map((o) => [o.n, o.label, o.cursor]), [[1, 'No, exit', true], [2, 'Yes, I trust this folder', false]]);
+  assert.equal(q.arrows, true, 'the page would press a number that does nothing');
+  assert.deepEqual(screenQuestion(at(2)).options.map((o) => o.cursor), [false, true]);
+  assert.equal(screenQuestion(at(2)).text, q.text);
+  assert.equal(screenQuestion(ASKED).arrows, undefined);
+});
+
+test('CK-1179: not a confirmation without numbers — a list with rows of its own shape, a picker, words with no cursor', () => {
+  const foot = 'Enter to confirm · Esc to cancel';
+  assert.equal(screenQuestion(['Pick', '', ' ❯ one', '     about it', '   two', '', foot].join('\n')), null);
+  assert.equal(screenQuestion(['Resume a session', '', ' ❯ one', '   two', '', 'Enter to select · Esc to cancel'].join('\n')), null);
+  assert.equal(screenQuestion(['Some words', 'and more of them', '', foot].join('\n')), null);
+});

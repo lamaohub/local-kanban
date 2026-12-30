@@ -214,3 +214,25 @@ test('CK-1117: the chat says how big the conversation was on the newest answer o
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(res.json().context, { tokens: 54_304, window: 1_000_000 }, 'the window of the model the size was measured on, from the price table');
 });
+
+test('Claude\'s plan: made whole, moved on by its calls, kept by the turn it stood in — and no step of the work', async () => {
+  const TOOL = 'mcp__ccd_turn__update_plan';
+  const items = ['Read', 'Build', 'Check'].map((content, i) => ({ content, status: i ? 'pending' : 'in_progress' }));
+  const statuses = (t) => t.plan?.steps.map((s) => s.status);
+  const c = await chatOf(user(1, 'Do it') + call(2, 'p1', TOOL, { intro: 'Three steps.', scope: 'first_task', items }) + result(3, 'p1', 'Plan shown (3 steps).')
+    + call(4, 'r1', 'Read', { file_path: '/a/b.js' }) + result(5, 'r1', 'x') + call(6, 'p2', TOOL, { advance: true }) + result(7, 'p2', 'Plan updated: step 2 of 3 is in progress.')
+    + user(8, 'And now?') + said(9, 'Going on.')
+    + user(10, 'Go') + call(11, 'p3', TOOL, { done: [2], start: 3 }) + call(12, 'p4', TOOL, { advance: true }) + result(13, 'p4', 'no such step', true)
+    + user(14, 'More') + call(15, 'p5', TOOL, { intro: 'Another.', items: items.slice(0, 1) })
+    + user(16, 'Old list') + call(17, 'p6', 'TodoWrite', { todos: [{ content: 'One', status: 'completed', activeForm: 'x' }, { content: 'Two', status: 'odd' }] }));
+  assert.equal(c.turns[0].plan.intro, 'Three steps.');
+  assert.deepEqual(c.turns[0].plan.steps.map((s) => s.text), ['Read', 'Build', 'Check']);
+  assert.deepEqual(statuses(c.turns[0]), ['completed', 'in_progress', 'pending'], 'a later turn moved the plan of an earlier one, or `advance` is not read');
+  assert.equal(c.turns[1].plan, undefined, 'a plan the turn did not touch');
+  assert.deepEqual(statuses(c.turns[2]), ['completed', 'completed', 'in_progress'], '`done` and `start` are not read, or a refused call moved the plan');
+  assert.deepEqual([c.turns[3].plan.intro, statuses(c.turns[3])], ['Another.', ['in_progress']]);
+  assert.deepEqual(statuses(c.turns[4]), ['completed', 'pending']);
+  assert.deepEqual(steps(c).map((s) => s.tool), ['Read'], 'the plan is counted as steps of the work');
+  // moves with no plan in the transcript (its start was elsewhere) show nothing
+  assert.equal((await chatOf(user(1, 'Go') + call(2, 'x', TOOL, { advance: true }))).turns[0].plan, undefined);
+});

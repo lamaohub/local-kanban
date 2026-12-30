@@ -275,6 +275,14 @@ export function carryOpened(turns, opened) {
     opened.add(`${t.at}|work`);
   }
 }
+/** The steps of a plan as the chat shows them; `over` — Claude is through with the turn. */
+export const planSteps = (plan, over) => (over && !plan.steps.some((s) => s.status === 'pending')
+  ? plan.steps.map((s) => ({ ...s, status: 'completed' })) : plan.steps);
+function planHTML(plan, { over = false, live = false } = {}) {
+  const mark = { completed: ic('check', 14), in_progress: live ? '<span class="chat-pulse"></span>' : '<span class="chat-plan-o now"></span>', pending: '<span class="chat-plan-o"></span>' };
+  return `<div class="chat-plan">${plan.intro ? `<div class="chat-plan-h">${esc(plan.intro)}</div>` : ''}<ol>${planSteps(plan, over).map((s) => `<li class="${s.status}"${s.status === 'in_progress' ? ' aria-current="step"' : ''}>`
+    + `<span class="chat-plan-m">${mark[s.status]}</span><span>${esc(s.text)}</span></li>`).join('')}</ol></div>`;
+}
 const SHOT_W = 220; // a thumbnail of the person's picture at most (.chat-shot img)
 const SHOT_H = 160;
 function wordsHTML(text, images, shotList, shot, cls = '') {
@@ -300,6 +308,7 @@ export function turnHTML(t, { opened = new Set(), working = false, shot = null, 
   if (!barred(t)) {
     // a step waiting on a question or a permission is not run — Claude waits for the person (`asking`)
     out += itemsHTML(t.items, t.at, { opened, working, live: working && Boolean(t.open) && !asking, pic, shot });
+    if (t.plan) out += planHTML(t.plan, { over: !working && !asking && !t.items.some((it) => it.kind === 'stop'), live: working && Boolean(t.open) && !asking });
     return `<div class="chat-turn" data-at="${esc(t.at)}">${out}</div>`;
   }
   // background) folded all its text behind the bar, and the words on the screen went at the end of the turn
@@ -312,11 +321,12 @@ export function turnHTML(t, { opened = new Set(), working = false, shot = null, 
     const id = `${t.at}|work`;
     const open = opened.has(id);
     const failed = steps.filter((s) => s.error).length;
-    const chips = [steps.length ? `${steps.length} ${esc(plural(steps.length, 'step', 'steps'))}` : '', files.length ? `${files.length} ${esc(plural(files.length, 'file', 'files'))}` : '']
+    const planned = t.plan ? planSteps(t.plan, true) : [];
+    const chips = [planned.length ? `${esc(tr('plan'))} ${planned.filter((s) => s.status === 'completed').length}/${planned.length}` : '', steps.length ? `${steps.length} ${esc(plural(steps.length, 'step', 'steps'))}` : '', files.length ? `${files.length} ${esc(plural(files.length, 'file', 'files'))}` : '']
       .filter(Boolean).map((x) => `<span class="chat-chip">${x}</span>`).join('');
     out += `<button type="button" class="chat-done${open ? ' open' : ''}" data-fold="${esc(id)}" aria-expanded="${open}">${ic('chevron', 11)}${ic('check', 11)}<span class="chat-done-t">${worked}</span>`
       + `<span class="chat-chips">${failed ? `<span class="chat-chip chat-x">✗ ${failed}</span>` : ''}${chips}</span></button>`;
-    if (open) out += `<div class="chat-log-in chat-unfold" data-of="${esc(id)}">${itemsHTML(log, t.at, { opened, working, fold: false, shot })}</div>`;
+    if (open) out += `<div class="chat-log-in chat-unfold" data-of="${esc(id)}">${t.plan ? planHTML(t.plan, { over: true }) : ''}${itemsHTML(log, t.at, { opened, working, fold: false, shot })}</div>`;
   } else {
     out += `<div class="chat-worked">${ic('check', 11)} ${worked}</div>`;
   }
@@ -1008,7 +1018,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
       ? `<div class="ask-opt ask-opt-other"><span>${esc(tr('Something else'))}:</span><textarea class="ask-other" rows="1" placeholder="${esc(tr('Your own answer'))}"></textarea>`
         + `<button type="button" class="btn-primary ask-other-go" data-n="${o.n}">${esc(tr('Answer'))}</button></div>`
       : `<button type="button" class="ask-opt ask-pick${o.checked ? ' on' : ''}" data-n="${o.n}">`
-        + `<span class="ask-opt-n">${o.checked === undefined ? o.n : (o.checked ? '☑' : '☐')}</span>`
+        + (ch.arrows ? '' : `<span class="ask-opt-n">${o.checked === undefined ? o.n : (o.checked ? '☑' : '☐')}</span>`)
         + `<span class="ask-opt-b"><span class="ask-opt-l">${esc(plainLabel(o.label))}${plainLabel(o.label) !== o.label ? `<span class="ask-rec">${esc(tr('recommended'))}</span>` : ''}</span>`
         + `${o.note ? `<span class="ask-opt-desc">${esc(o.note)}</span>` : ''}</span></button>`)).join('');
     // the arrows the footer names: ← → between the tabs of several questions, ↑ ↓ ↵ Esc as in the terminal
@@ -1032,7 +1042,7 @@ export function mountChat(box, { key = null, session = null, scroller = null, fu
     const asked = { text: ch.text, options: ch.options.map((o) => o.label) };
     const answered = () => { if (other) other.value = ''; after(); }; // review: not «answered elsewhere» words to put back
     ask.querySelectorAll('.ask-pick').forEach((b) => {
-      b.onclick = async () => { b.disabled = true; if (await press({ text: b.dataset.n, asked })) answered(); else b.disabled = false; };
+      b.onclick = async () => { b.disabled = true; if (await press({ ...(ch.arrows ? { pick: Number(b.dataset.n) } : { text: b.dataset.n }), asked })) answered(); else b.disabled = false; };
     });
     const go = ask.querySelector('.ask-other-go');
     if (go) {

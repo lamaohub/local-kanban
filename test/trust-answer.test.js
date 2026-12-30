@@ -17,6 +17,8 @@ let tmp, phantom;
 const NEW_ASK = ['Accessing workspace:', '', '/private/tmp/some-folder', '',
   'Quick safety check: Is this a project you created or one you trust?', '',
   "Claude Code'll be able to read, edit, and execute files here.", '', 'Security guide', ''];
+const ASK_358 = ['Trust this folder?', '', '│ /private/tmp/some-folder', '',
+  'Files here can run code without asking.', 'Learn more', ''];
 const OLD_ASK = ['Do you trust the files in this folder?', '', '/private/tmp/some-folder', ''];
 
 // the stand-in: draws the question, moves its cursor on ↑/↓ (both cursor-key modes), on ↵ writes the chosen row and
@@ -25,7 +27,7 @@ const STAND_IN = `
 const fs = require('fs');
 const [out, kind] = process.argv.slice(2);
 const opts = kind === 'old' ? ['1. Yes, proceed', '2. No, exit'] : ['No, exit', 'Yes, I trust this folder'];
-const head = ${JSON.stringify({ new: NEW_ASK, old: OLD_ASK })}[kind];
+const head = ${JSON.stringify({ new: NEW_ASK, old: OLD_ASK, 358: ASK_358 })}[kind];
 let at = 0;
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + head.join('\\n') + '\\n'
   + opts.map((o, i) => (i === at ? ' \\u276f ' : '   ') + o).join('\\n') + '\\n\\n'
@@ -62,6 +64,9 @@ after(() => {
   delete process.env.KB_TMUX_SOCKET;
 });
 
+/** The question on a screen: its words, its options with the cursor at `at`, its footer. */
+const screen = (lines, opts, at, foot) => [...lines, ...opts.map((o, i) => (i === at ? ' ❯ ' : '   ') + o), '', foot].join('\n');
+
 let n = 0;
 /** A terminal of the board (session `kb-<sid>`) running the stand-in; resolves once it has drawn its question. */
 async function start(kind) {
@@ -74,7 +79,6 @@ async function start(kind) {
 }
 
 test('the rule reads the question of 2.1.341 and of the older dialog, and nothing else', () => {
-  const screen = (lines, opts, at, foot) => [...lines, ...opts.map((o, i) => (i === at ? ' ❯ ' : '   ') + o), '', foot].join('\n');
   const opts = ['No, exit', 'Yes, I trust this folder'];
   assert.deepEqual(phantom.trustAsk(screen(NEW_ASK, opts, 0, 'enter to confirm · esc to cancel')), { moves: 1 });
   assert.deepEqual(phantom.trustAsk(screen(NEW_ASK, opts, 1, 'enter to confirm · esc to cancel')), { moves: 0 });
@@ -136,6 +140,34 @@ test('the terminal of the card says the trust question stands, and stops saying 
     assert.equal(await phantom.answerTrust(t.sid, { waitMs: 10000 }), 'trusted');
     assert.equal((await look()).trust, undefined);
   } finally { await app.close(); }
+});
+
+test('CK-1179: the trust question of 2.1.358, whatever words stand over it — but not the trust of the home folder too', { skip: !TMUX }, async () => {
+  const opts = ['No, exit', 'Yes, I trust this folder'];
+  const foot = 'enter to confirm · esc to cancel';
+  assert.deepEqual(phantom.trustAsk(screen(ASK_358, opts, 0, foot)), { moves: 1 });
+  assert.deepEqual(phantom.trustAsk(screen(['Words of a version to come'], ['No, exit', 'Yes, I trust this repository'], 1, foot)), { moves: 0 });
+  assert.equal(phantom.trustAsk(screen(['Trust this repository and your home folder?'], ['No, exit', 'Yes, I trust this repository and my home folder'], 0, foot)), null);
+  assert.equal(phantom.trustAsk(screen(['Managed settings require approval'], ['No, exit', 'Yes, I trust these settings'], 0, foot)), null);
+  const t = await start('358');
+  assert.equal(await phantom.answerTrust(t.sid, { waitMs: 10000 }), 'trusted');
+  assert.deepEqual(t.chosen(), ['Yes, I trust this folder']);
+});
+
+test('CK-1179: an option without a number is picked by the arrows, ↵ only on its row; another question is left alone', { skip: !TMUX }, async () => {
+  const { pickOption } = await import('../src/terminal-say.js');
+  const { screenQuestion } = await import('../src/question-screen.js');
+  const t = await start('358');
+  const choice = screenQuestion(await phantom.phantomScreen(t.sid, 0, { escapes: true }));
+  assert.equal(choice.arrows, true);
+  const asked = { text: choice.text, options: choice.options.map((o) => o.label) };
+  assert.deepEqual(await pickOption(t.sid, { ...asked, text: 'Delete the folder?' }, 2), { refused: 'asked' });
+  assert.deepEqual(await pickOption(t.sid, asked, 3), { refused: 'asked' });
+  assert.deepEqual(t.chosen(), []);
+  assert.equal((await pickOption(t.sid, asked, 2)).ok, true);
+  for (let i = 0; i < 40 && !t.chosen().length; i++) await new Promise((r) => { setTimeout(r, 50); });
+  assert.deepEqual(t.chosen(), ['Yes, I trust this folder']);
+  assert.deepEqual(await pickOption(t.sid, asked, 2), { refused: 'asked' }, 'pressed after the question had gone');
 });
 
 test('both ways the board starts a terminal answer the trust question of a folder not trusted yet', () => {
