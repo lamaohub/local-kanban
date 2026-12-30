@@ -45,7 +45,7 @@ function run(cmd, args, { cwd, timeout = GIT_MS, max = 32 * 1024 * 1024, extra =
     execFile(cmd, args, { cwd, timeout, maxBuffer: max, env: extra ? { ...env, ...extra } : env }, (err, out) => resolve(err ? { err, out: String(out || '') } : { out: String(out) }));
   });
 }
-const git = (dir, args, opts) => run(bin('git'), ['-C', dir, ...args], opts);
+export const git = (dir, args, opts) => run(bin('git'), ['-C', dir, ...args], opts);
 const real = async (p) => { try { return await realpath(p); } catch { return p; } };
 export const within = (folder, path) => {
   const rel = relative(folder, path);
@@ -184,7 +184,7 @@ async function keptIgnored(dir, top, ignored) {
     `merge-tree --write-tree` writes the trees it makes: into an object folder of its own that reads the repository's as
     an alternate, so a look leaves nothing in the owner's repository. `repo` — {tree, objects} of `ref`, asked once per
     repository (repoOf). Two calls of git for the lot, then one merge-tree a commit. */
-async function inMainByContent(top, ref, shas, repo) {
+export async function inMainByContent(top, ref, shas, repo) {
   const out = new Set();
   if (!shas.length || !repo?.tree || !repo.objects) return out;
   const list = shas.slice(0, 200);
@@ -219,7 +219,7 @@ async function inMainByContent(top, ref, shas, repo) {
     tree of its own, a conflict, more than two parents, or no folder of objects to merge in — changes of its own. A clean
     merge (main caught up into the branch) is no work. */
 export const MERGES_MAX = 200; // the merges of one branch merged again; past it the branch is not looked at whole
-async function ownMerges(top, ref, head, repo) {
+export async function ownMerges(top, ref, head, repo) {
   const lg = await git(top, ['log', '--merges', `--max-count=${MERGES_MAX + 1}`, '--format=%H%x1f%T%x1f%P%x1f%s', `${ref}..${head}`]);
   if (lg.err) return null;
   const lines = lg.out.split('\n').filter(Boolean);
@@ -248,7 +248,7 @@ async function ownMerges(top, ref, head, repo) {
 }
 
 /** The tree of `ref` and the object folder of the repository of `top`: {tree, objects}, nulls when git cannot say. */
-async function repoGit(top, ref) {
+export async function repoGit(top, ref) {
   const [t, o] = await Promise.all([git(top, ['rev-parse', `${ref}^{tree}`]), git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'])]);
   return { tree: t.err ? null : t.out.trim(), objects: o.err ? null : o.out.trim() };
 }
@@ -277,7 +277,7 @@ export function standState(s) {
 /** The main branch of the origin to measure against: origin/main, origin/master, else the local main/master — the full
     ref, {ref, name}; null. Every git call names the full ref: a local branch named «origin/main» wins over the remote one
     when the short name is given (refs/heads comes before refs/remotes), and the stands were measured against it. */
-async function mainRef(top) {
+export async function mainRef(top) {
   for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) {
     const r = await git(top, ['rev-parse', '--verify', '--quiet', ref]);
     if (!r.err && r.out.trim()) return { ref, name: ref.replace(/^refs\/(remotes|heads)\//, '') };
@@ -318,7 +318,7 @@ let forcedAt = 0;
 /** What is known of the stands now; a walk starts when none is known, the picture is older than STANDS_FRESH_MS, or on
     `force` (not more often than FORCE_EVERY_MS). */
 // the folders of the board's projects: a project added, moved or archived since the walk makes the picture old at once
-const foldersNow = () => JSON.stringify(db.prepare("SELECT path FROM projects WHERE archived = 0 AND path IS NOT NULL AND path != '' ORDER BY id").all().map((r) => r.path));
+export const foldersNow = () => JSON.stringify(db.prepare("SELECT path FROM projects WHERE archived = 0 AND path IS NOT NULL AND path != '' ORDER BY id").all().map((r) => r.path));
 export function standsView({ force = false } = {}) {
   const old = !picture || Date.now() - picture.at > STANDS_FRESH_MS || picture.folders !== foldersNow();
   if (!flight && (old || (force && Date.now() - forcedAt > FORCE_EVERY_MS))) {
@@ -336,14 +336,13 @@ export const standsSettled = () => flight || Promise.resolve();
 /** For a test: forget the last picture. */
 export function forgetStands() { picture = null; forcedAt = 0; }
 
-/** The repositories of the board's projects: [{top, common, projects: [{id, slug, name, prefix, path}]}]. */
-async function boardRepos() {
+export async function boardRepos(miss = () => {}) {
   const projects = db.prepare('SELECT id, slug, name, prefix, path FROM projects WHERE archived = 0 AND path IS NOT NULL AND path != \'\' ORDER BY position, name COLLATE NOCASE').all();
   const byCommon = new Map();
   for (const p of projects) {
     if (!existsSync(p.path)) continue;
     const r = await git(p.path, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    if (r.err) continue;
+    if (r.err) { miss(p, r.err); continue; }
     const common = await real(r.out.trim());
     if (!byCommon.has(common)) byCommon.set(common, { common, projects: [] });
     byCommon.get(common).projects.push(p);
@@ -460,7 +459,7 @@ async function walk() {
   next.at = Date.now();
 }
 
-async function pool(items, fn, after = () => {}) {
+export async function pool(items, fn, after = () => {}) {
   let i = 0;
   const worker = async () => {
     while (i < items.length) {

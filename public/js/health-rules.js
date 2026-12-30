@@ -274,3 +274,34 @@ export function permWords(f, { tr }) {
 }
 
 export const sentenceEnd = (s) => (s.endsWith('.') ? s : `${s}.`);
+
+export function unpushedGroups(d) {
+  const newest = (a, b) => (b.at || 0) - (a.at || 0) || String(a.branch).localeCompare(String(b.branch));
+  const alone = d.repos.filter((r) => r.remote === 'none' || r.remote === 'empty').sort((a, b) => (b.commits || 0) - (a.commits || 0));
+  const by = new Map();
+  const landed = [];
+  const likely = [];
+  for (const b of d.branches) {
+    if (!b.read) continue;
+    if (b.lost === 0) { landed.push(b); continue; }
+    if (!b.main && b.lost && b.like === b.lost) { likely.push(b); continue; } // main itself ahead is always said
+    const id = b.project ? `p:${b.project.slug}` : `r:${b.top}`;
+    if (!by.has(id)) by.set(id, { id, name: b.project?.name || b.repo_name, slug: b.project?.slug || null, branches: [], commits: 0, at: 0, main: false });
+    const g = by.get(id);
+    g.branches.push(b);
+    g.commits += b.lost ?? b.n;
+    g.at = Math.max(g.at, b.at || 0);
+    g.main ||= b.main;
+  }
+  const groups = [...by.values()].sort((a, b) => (b.main - a.main) || (b.branches.length - a.branches.length) || a.name.localeCompare(b.name));
+  for (const g of groups) g.branches.sort((a, b) => (b.main - a.main) || newest(a, b));
+  const behind = new Set(d.branches.map((b) => b.top));
+  return { alone, groups, likely: likely.sort(newest), landed: landed.sort(newest), unread: d.repos.filter((r) => r.remote === null),
+    clean: d.repos.filter((r) => r.remote === 'ok' && !behind.has(r.top)).length };
+}
+/** How many commits of a branch are only here: «5 commits»; «3 commits of 5 — the rest is in main»; not compared — said. */
+export function unpushedWords(b, { tr, plural }) {
+  const n = (k) => `${k} ${plural(k, 'commit', 'commits')}`;
+  if (b.lost === null) return `${n(b.n)} · ${tr('not compared with main')}`;
+  return b.lost && b.lost < b.n ? `${n(b.lost)} ${tr('of')} ${b.n}, ${tr('the rest is in main')}` : n(b.n);
+}

@@ -86,6 +86,7 @@ These are deliberate and predate most of the features. Changes that break them n
 | `src/health-audit.js` | "Health → Audit": the task that has Claude run the audit of a project's instructions (`/doctor prompt-audit`, through the claude-api skill) and hand in the report — it changes nothing |
 | `src/permission-check.js` | "Health → Permissions": the allow rules that run commands unasked (and past auto mode's check), the folders of keys and the `.env` files no deny rule covers; read only |
 | `src/stands.js` | "Health → Stands": the git worktrees left behind by tasks — free to remove, with work not in main, or busy — and the task that removes the free ones (the board itself removes nothing) |
+| `src/unpushed.js`, `public/js/health-unpushed.js` | "Health → Not on GitHub": by project, the branches with commits no remote holds, the repositories with no remote and the projects without git — read from git itself, with no network; pushes nothing |
 | `src/import-vibe.js`, `src/routes/import.js` | the export archive of vibe-kanban put on the board: the zip read by its central directory, its CSV, statuses and priorities mapped, parents as links, pictures as attachments; an issue imported once is skipped the next time (`imported_tasks`) |
 | `src/slow-watch.js` | the board notices when it is slow: the delay of its event loop and the time of its answers by route, a minute at a time — the error log on a slow minute, a line in Health |
 | `src/sync/github.js` | every `gh` invocation, the label palette, Projects v2 plumbing |

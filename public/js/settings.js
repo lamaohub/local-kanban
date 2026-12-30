@@ -1571,6 +1571,7 @@ const PLURAL_RU = {
   tool: ['инструмент', 'инструмента', 'инструментов'],
   'background task': ['фоновую работу', 'фоновые работы', 'фоновых работ'],
   stand: ['стенд', 'стенда', 'стендов'],
+  branch: ['ветка', 'ветки', 'веток'],
 };
 export function plural(n, one, many) {
   const forms = LANG === 'ru' && PLURAL_RU[one];

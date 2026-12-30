@@ -18,12 +18,12 @@ let starting = false;
 
 const gb = (n) => sizeWords(n, { tr, fmtNum });
 const statusWord = (st) => STATUS_LABELS[st] || st;
-function day(ms) {
+export function day(ms) {
   if (!ms) return '';
   const d = new Date(ms);
   return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : ''}`;
 }
-const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+export const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 const why = (s) => whyWords(s, { tr, plural, statusWord });
 

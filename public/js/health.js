@@ -9,12 +9,13 @@ import { openDrawer } from './drawer.js';
 import { STATUS_LABELS, launchInClaude, taskPromptText } from './sse.js';
 import { cutFiles, fileState, fixKind, fixStage, healthCounts, healthGroups, loadWords, reviewWords, startTotal, walkBarHTML } from './health-rules.js';
 import { renderStands, stopStands } from './health-stands.js';
+import { renderUnpushed, stopUnpushed } from './health-unpushed.js';
 import { renderStart, stopStart } from './health-start.js';
 import { renderPerms, stopPerms } from './health-perms.js';
 import { localStore } from './store.js';
 
 const TAB_KEY = 'kb.ui.healthTab';
-const TABS = ['files', 'stands', 'start', 'perms'];
+const TABS = ['files', 'stands', 'unpushed', 'start', 'perms'];
 let tab = 'files';
 try { const v = localStore.getItem(TAB_KEY); if (TABS.includes(v)) tab = v; } catch { /* private mode: the first one */ }
 let load = null;
@@ -43,6 +44,7 @@ function tabsHTML() {
   const b = (v, label, title) => `<button type="button" class="dr-btn${tab === v ? ' active' : ''}" data-hl-tab="${v}" role="tab" aria-selected="${tab === v}" title="${esc(tr(title))}">${esc(tr(label))}</button>`;
   return `<div class="now-bar hl-tabs"><div class="dash-range" role="tablist">${b('files', 'Instructions', 'How large the CLAUDE.md of each project is')}`
     + `${b('stands', 'Stands', 'The git worktrees left behind by tasks, and their branches')}`
+    + `${b('unpushed', 'Not on GitHub', 'Which branches hold commits that are only on this computer')}`
     + `${b('start', 'Start set', 'What a session of each project carries before its first step — tokens, from the transcripts')}`
     + `${b('perms', 'Permissions', 'Which commands Claude Code runs without asking, and what it may never read')}</div></div>${loadHTML()}`;
 }
@@ -58,6 +60,7 @@ function wireTabs() {
     try { localStore.setItem(TAB_KEY, tab); } catch { /* the choice lives until reload */ }
     drawnSig = '';
     if (tab !== 'stands') stopStands();
+    if (tab !== 'unpushed') stopUnpushed();
     if (tab !== 'start') stopStart();
     if (tab !== 'perms') stopPerms();
     renderHealth().catch(() => {});
@@ -331,6 +334,7 @@ export async function renderHealth({ force = false } = {}) {
   wireTabs();
   loadLoad();
   if (tab === 'stands') return renderStands(tabsHTML());
+  if (tab === 'unpushed') return renderUnpushed(tabsHTML(), () => tab === 'unpushed' && state.slug === HEALTH);
   if (tab === 'start') return renderStart(tabsHTML(), () => tab === 'start' && state.slug === HEALTH);
   if (tab === 'perms') return renderPerms(tabsHTML(), () => tab === 'perms' && state.slug === HEALTH);
   if (last && !force && Date.now() - last.at < FRESH_MS) {

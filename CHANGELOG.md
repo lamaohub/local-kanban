@@ -8,6 +8,14 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.62]
+
+### Added
+
+- **Health → Not on GitHub**: by project, the branches whose commits are only on this computer, the repositories with no
+  copy on GitHub at all and the projects without git. Branches whose every change is already in main stand apart — there
+  is nothing to push in them — and so do those main has commits of the same titles for. The board reads git itself: no Claude, no tokens, no network, and it pushes nothing.
+
 ## [2.0.0-beta.61]
 
 ### Added

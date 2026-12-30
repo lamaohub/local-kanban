@@ -3077,7 +3077,15 @@ a.hl-name:hover { color: var(--accent); }
   .hl-tabs .dash-range { flex-wrap: nowrap; width: 100%; }
   .hl-tabs .dr-btn { flex: 1 1 auto; padding-inline: 4px; }
 }
-@media (max-width: 380px) { .hl-tabs .dash-range { display: grid; grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) {
+  .hl-tabs .dash-range { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .hl-tabs .dr-btn { grid-column: span 2; }
+  .hl-tabs .dr-btn:nth-child(n+4) { grid-column: span 3; }
+}
+.up-branch .hl-file-path { white-space: normal; overflow: visible; overflow-wrap: anywhere; color: var(--text); }
+.up-branch + .up-branch { border-top: 1px solid var(--border-soft); padding-top: 6px; }
+.up-commit { display: block; }
+.up-list > .hl-row + .hl-row { border-top: 1px solid var(--border-soft); }
 .hl-walk { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 4px; }
 .hl-walk-h { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
 .hl-walk-n { font-variant-numeric: tabular-nums; white-space: nowrap; }

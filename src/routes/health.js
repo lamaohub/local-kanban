@@ -2,6 +2,7 @@ import { db, uiLang } from '../db.js';
 import { PORT } from '../config.js';
 import { scalarQuery } from '../query-params.js';
 import { cleanupTasks, knownStand, standDiff, standsView } from '../stands.js';
+import { unpushedView } from '../unpushed.js';
 import { healthView } from '../health.js';
 import { healthFixTask, openFixes } from '../auto-health.js';
 import { auditTask, openAudits } from '../health-audit.js';
@@ -50,6 +51,11 @@ export default async function healthRoutes(app) {
     const r = await cleanupTasks(app, paths, uiLang() === 'en' ? 'en' : 'ru', { host: `127.0.0.1:${PORT}` });
     if (r.code) { const { code, ...body } = r; return reply.code(code).send(body); }
     return r;
+  });
+  app.get('/api/health/unpushed', (req, reply) => {
+    const q = scalarQuery(req.query, ['refresh']);
+    if (q.error) return reply.code(400).send({ error: q.error });
+    return unpushedView({ force: q.values.refresh === '1' });
   });
   let starting = null;
   app.get('/api/health/start', () => {
