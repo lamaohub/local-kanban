@@ -918,6 +918,14 @@ test('Claude\'s plan stands at the end of the turn going on, and on the bar of a
   const half = await chatWith({ ...answer, turns: [{ ...going, open: false, ms: 5000, plan: { steps: [...plan.steps, { text: 'Check', status: 'pending' }] } }] });
   assert.match(half.log.html, /plan 1\/3</);
   half.c.destroy();
+  const esc = (x) => String(x).replace(/</g, '&lt;');
+  const p = page();
+  const cut = chatModule(async () => structuredClone({ ...answer, turns: [{ ...going, open: false, items: [step(1), { kind: 'stop' }], plan: { intro: '<i>in</i>', steps: [plan.steps[0], { text: '<img src=x>', status: 'in_progress' }] } }] }), { esc })(p.box, { key: 'CH-1' });
+  await cut.flight;
+  assert.match(p.log.html, /<li class="in_progress"/, 'a stopped turn says its last step is done');
+  assert.doesNotMatch(p.log.html, /<img src=x|<i>in/, 'the plan goes to the page as markup');
+  assert.match(p.log.html, /&lt;img src=x/);
+  cut.destroy();
 });
 
 test('a choice whose options have no numbers shows none, and a row sends its place', async () => {

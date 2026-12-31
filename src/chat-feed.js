@@ -357,7 +357,8 @@ export function planCall(name, input) {
   if (list) {
     const steps = list.filter((x) => typeof x?.content === 'string' && x.content.trim()).slice(0, PLAN_STEPS_MAX)
       .map((x) => ({ text: clip(x.content, 300), status: PLAN_STATUS.has(x.status) ? x.status : 'pending' }));
-    return { ...(typeof input.intro === 'string' && input.intro.trim() ? { intro: clip(input.intro, 600) } : {}), steps };
+    const intro = [input.intro, input.intent].find((s) => typeof s === 'string' && s.trim()); // `intent` — its name in some calls of 25.12.2026
+    return { ...(intro ? { intro: clip(intro, 600) } : {}), steps };
   }
   if (input.advance === true) return { advance: true };
   const done = Array.isArray(input.done) ? input.done.filter(Number.isInteger) : [];

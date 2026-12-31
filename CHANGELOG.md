@@ -8,6 +8,12 @@ version it goes out as and opens an empty one again. Released sections are histo
 
 ## [Unreleased]
 
+## [2.0.0-beta.63]
+
+### Fixed
+
+- The line over the steps of Claude's plan was missing in the chat where Claude had given it under another name.
+
 ## [2.0.0-beta.62]
 
 ### Added

@@ -233,6 +233,7 @@ test('Claude\'s plan: made whole, moved on by its calls, kept by the turn it sto
   assert.deepEqual([c.turns[3].plan.intro, statuses(c.turns[3])], ['Another.', ['in_progress']]);
   assert.deepEqual(statuses(c.turns[4]), ['completed', 'pending']);
   assert.deepEqual(steps(c).map((s) => s.tool), ['Read'], 'the plan is counted as steps of the work');
+  assert.equal((await chatOf(user(1, 'Go') + call(2, 'i1', TOOL, { intent: 'Two frames.', scope: 'continuation', items }))).turns[0].plan.intro, 'Two frames.');
   // moves with no plan in the transcript (its start was elsewhere) show nothing
   assert.equal((await chatOf(user(1, 'Go') + call(2, 'x', TOOL, { advance: true }))).turns[0].plan, undefined);
 });

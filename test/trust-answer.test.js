@@ -27,7 +27,7 @@ const STAND_IN = `
 const fs = require('fs');
 const [out, kind] = process.argv.slice(2);
 const opts = kind === 'old' ? ['1. Yes, proceed', '2. No, exit'] : ['No, exit', 'Yes, I trust this folder'];
-const head = ${JSON.stringify({ new: NEW_ASK, old: OLD_ASK, 358: ASK_358 })}[kind];
+const head = ${JSON.stringify({ new: NEW_ASK, old: OLD_ASK, 358: ASK_358, stuck: ASK_358 })}[kind];
 let at = 0;
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + head.join('\\n') + '\\n'
   + opts.map((o, i) => (i === at ? ' \\u276f ' : '   ') + o).join('\\n') + '\\n\\n'
@@ -36,6 +36,7 @@ process.stdin.setRawMode(true);
 process.stdin.on('data', (b) => {
   const s = b.toString('latin1');
   for (const m of s.matchAll(/\\x1b[[O]([AB])|(\\r)/g)) {
+    if (kind === 'stuck' && m[1]) continue;
     if (m[1] === 'A') at = Math.max(0, at - 1);
     else if (m[1] === 'B') at = Math.min(opts.length - 1, at + 1);
     else {
@@ -148,6 +149,7 @@ test('CK-1179: the trust question of 2.1.358, whatever words stand over it — b
   assert.deepEqual(phantom.trustAsk(screen(ASK_358, opts, 0, foot)), { moves: 1 });
   assert.deepEqual(phantom.trustAsk(screen(['Words of a version to come'], ['No, exit', 'Yes, I trust this repository'], 1, foot)), { moves: 0 });
   assert.equal(phantom.trustAsk(screen(['Trust this repository and your home folder?'], ['No, exit', 'Yes, I trust this repository and my home folder'], 0, foot)), null);
+  assert.equal(phantom.trustAsk(screen(NEW_ASK, ['No, exit', 'Yes, I trust this repository and my home folder'], 0, foot)), null, 'under words the board knows, the home folder is trusted too');
   assert.equal(phantom.trustAsk(screen(['Managed settings require approval'], ['No, exit', 'Yes, I trust these settings'], 0, foot)), null);
   const t = await start('358');
   assert.equal(await phantom.answerTrust(t.sid, { waitMs: 10000 }), 'trusted');
@@ -168,6 +170,16 @@ test('CK-1179: an option without a number is picked by the arrows, ↵ only on i
   for (let i = 0; i < 40 && !t.chosen().length; i++) await new Promise((r) => { setTimeout(r, 50); });
   assert.deepEqual(t.chosen(), ['Yes, I trust this folder']);
   assert.deepEqual(await pickOption(t.sid, asked, 2), { refused: 'asked' }, 'pressed after the question had gone');
+});
+
+test('CK-1185: the cursor did not come to the option — nothing is pressed: ↵ on «No, exit» closes Claude', { skip: !TMUX }, async () => {
+  const { pickOption } = await import('../src/terminal-say.js');
+  const { screenQuestion } = await import('../src/question-screen.js');
+  const t = await start('stuck');
+  const choice = screenQuestion(await phantom.phantomScreen(t.sid, 0, { escapes: true }));
+  assert.deepEqual(await pickOption(t.sid, { text: choice.text, options: choice.options.map((o) => o.label) }, 2), { refused: 'asked' });
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.deepEqual(t.chosen(), []);
 });
 
 test('both ways the board starts a terminal answer the trust question of a folder not trusted yet', () => {

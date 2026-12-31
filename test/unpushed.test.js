@@ -57,6 +57,12 @@ before(async () => {
 
   const lone = init('lone'); commit(lone, 'a', 'one'); commit(lone, 'b', 'two');
   const never = init('never'); commit(never, 'a', 'one'); git(never, 'remote', 'add', 'origin', origin);
+  const nomain = init('nomain'); commit(nomain, 'a', 'Start of no main');
+  const bare = join(tmp, 'nomain.git'); git(tmp, 'init', '-q', '--bare', bare); git(nomain, 'remote', 'add', 'origin', bare);
+  git(nomain, 'push', '-q', 'origin', 'main:side'); commit(nomain, 'b', 'Main only here');
+  // a branch whose commit is gone from the disk: git log refuses for the whole repository
+  const broken = init('broken'); commit(broken, 'a', 'one'); git(broken, 'remote', 'add', 'origin', bare); git(broken, 'fetch', '-q', 'origin');
+  writeFileSync(join(broken, '.git', 'refs', 'heads', 'lost'), `${'1'.repeat(40)}\n`);
   mkdirSync(join(tmp, 'plain'));
 
   process.env.KB_DATA_DIR = join(tmp, 'data');
@@ -65,7 +71,7 @@ before(async () => {
   U = await import('../src/unpushed.js');
   const add = db.prepare('INSERT INTO projects (slug, prefix, name, path, next_task_no) VALUES (?, ?, ?, ?, 2)');
   const pid = add.run('unp', 'UNP', 'Unpushed', repo).lastInsertRowid;
-  add.run('lone', 'LON', 'Lone', lone); add.run('never', 'NEV', 'Never', never); add.run('plain', 'PLA', 'Plain', join(tmp, 'plain'));
+  add.run('lone', 'LON', 'Lone', lone); add.run('never', 'NEV', 'Never', never); add.run('nomain', 'NOM', 'No main', nomain); add.run('broken', 'BRO', 'Broken', broken); add.run('plain', 'PLA', 'Plain', join(tmp, 'plain'));
   add.run('gone', 'GON', 'Gone', join(tmp, 'no-such-folder'));
   db.prepare("INSERT INTO tasks (project_id, task_no, title, status) VALUES (?, 1, 'One', 'review')").run(pid);
   app = Fastify();
@@ -88,7 +94,7 @@ test('each branch: its commits no remote holds, and how many of them main lacks 
   const d = await walked();
   assert.equal(d.running, false);
   assert.equal(d.error, null);
-  const by = Object.fromEntries(d.branches.map((b) => [b.branch, b]));
+  const by = Object.fromEntries(d.branches.filter((b) => b.top === repo).map((b) => [b.branch, b]));
   assert.deepEqual(Object.keys(by).sort(), ['claude/UNP-1', 'evil', 'half', 'main', 'reworked', 'squashed'], 'a pushed branch is listed, or an unpushed one is not');
   const of = (name) => [by[name].n, by[name].lost, by[name].commits.map((c) => c.title)];
   assert.deepEqual(of('claude/UNP-1'), [1, 1, ['Work on top of a pushed branch']], 'the commits of the pushed branch under it are counted');
@@ -122,6 +128,14 @@ test('a repository with no remote, one never pushed to, a folder without git: ea
   assert.deepEqual([by.repo.remote, by.lone.remote, by.never.remote], ['ok', 'none', 'empty']);
   assert.deepEqual([by.lone.commits, by.never.commits], [2, 1]);
   assert.deepEqual(d.nogit, [{ slug: 'plain', name: 'Plain', unread: false }], 'a folder that is not on this computer, or in git, is among those without git');
+});
+
+test('CK-1185: main the remote has not is not «landed» in itself; a repository git cannot read is not «all pushed»', async () => {
+  const d = await walked();
+  const main = d.branches.find((b) => b.top === join(tmp, 'nomain'));
+  assert.deepEqual([main?.branch, main?.n, main?.lost, main?.read], ['main', 1, null, true], 'main was measured by itself');
+  assert.equal(d.repos.find((r) => r.name === 'broken').remote, null, 'git refused, and the repository reads as pushed');
+  assert.deepEqual(rules.unpushedGroups(d).unread.map((r) => r.name), ['broken']);
 });
 
 test('the walk leaves the repository as it was; the route is for the owner; a doubled parameter is refused', async () => {
